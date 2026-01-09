@@ -10,7 +10,7 @@ repository = "https://github.com/sunng87/handlebars-rust"
 documentation = "https://docs.rs/crate/handlebars/"
 readme = "README.md"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.89"
 
 [workspace]
 members = ["playground"]
