@@ -22,6 +22,10 @@ pub struct Context {
 
 #[derive(Debug)]
 enum ResolvedPath<'a> {
+    // the path walks up more levels than the block stack has,
+    // so it cannot refer to anything (Handlebars.js resolves it
+    // to undefined)
+    Missing,
     // FIXME: change to borrowed when possible
     // full path
     AbsolutePath(Vec<String>),
@@ -79,9 +83,14 @@ fn parse_json_visitor<'a>(
         }
         None => {
             if path_context_depth > 0 {
-                let blk = block_contexts
-                    .get(path_context_depth)
-                    .or_else(|| block_contexts.front());
+                if path_context_depth >= block_contexts.len() {
+                    // walking up more levels than there are block contexts
+                    // cannot resolve to anything; previously this fell back
+                    // to the innermost block context, silently resolving the
+                    // path against data it was not meant to see
+                    return ResolvedPath::Missing;
+                }
+                let blk = block_contexts.get(path_context_depth);
 
                 if let Some(base_value) = blk.and_then(|blk| blk.base_value()) {
                     merge_json_path(&mut path_stack, relative_path);
@@ -198,6 +207,7 @@ impl Context {
         let resolved_visitor = parse_json_visitor(relative_path, block_contexts, true);
 
         match resolved_visitor {
+            ResolvedPath::Missing => Ok(ScopedJson::Missing),
             ResolvedPath::AbsolutePath(mut paths) => {
                 // Only attempt a recursive resolution if it looks like a simple
                 // named parameter, rather than an explicitly pathed parameter like
@@ -512,6 +522,56 @@ mod test {
             .render(),
             "2".to_string()
         );
+    }
+
+    #[test]
+    fn test_path_up_overflow_is_missing() {
+        // Walking up more levels than the block stack has cannot resolve:
+        // Handlebars.js renders it as undefined (empty), it must not fall
+        // back to the innermost block context.
+        let m = json!({"name": "x", "arr": [1], "u": {"v": 2}});
+        let ctx = Context::wraps(m).unwrap();
+
+        // "../name" at the root: no block context at all
+        assert!(matches!(
+            ctx.navigate(
+                Path::parse("../name").unwrap().segs().unwrap(),
+                &VecDeque::new(),
+                false
+            )
+            .unwrap(),
+            ScopedJson::Missing
+        ));
+
+        // during rendering the block stack is [innermost, ..., root]:
+        // "../name" from one level deep resolves against the root, while
+        // "../../name" walks past the root and is missing
+        let mut inner = BlockContext::new();
+        *inner.base_path_mut() = ["u".to_owned()].to_vec();
+        let root_block = BlockContext::new();
+        let mut blocks = VecDeque::new();
+        blocks.push_front(root_block);
+        blocks.push_front(inner);
+
+        assert_eq!(
+            ctx.navigate(
+                Path::parse("../name").unwrap().segs().unwrap(),
+                &blocks,
+                false
+            )
+            .unwrap()
+            .render(),
+            "x".to_string()
+        );
+        assert!(matches!(
+            ctx.navigate(
+                Path::parse("../../name").unwrap().segs().unwrap(),
+                &blocks,
+                false
+            )
+            .unwrap(),
+            ScopedJson::Missing
+        ));
     }
 
     #[test]
