@@ -40,7 +40,7 @@ symbol_char = _{ASCII_ALPHANUMERIC|"-"|"_"|"$"|":"|'\u{80}'..'\u{7ff}'|'\u{800}'
 partial_symbol_char = _{ASCII_ALPHANUMERIC|"-"|"_"|"@"|'\u{80}'..'\u{7ff}'|'\u{800}'..'\u{ffff}'|'\u{10000}'..'\u{10ffff}'|"/"|"."}
 path_char = _{ "/" }
 
-identifier = @{ symbol_char+ }
+identifier = @{ symbol_char+ | ("[" ~ (!"]" ~ ANY)* ~ "]") }
 opt_identifier = { identifier? }
 partial_identifier = @{ partial_symbol_char+ | ("[" ~ ANY+ ~ "]") | ("'" ~ (!"'" ~ ("\\'" | ANY))+ ~ "'") }
 opt_partial_identifier = { partial_identifier? }
