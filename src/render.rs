@@ -643,7 +643,7 @@ impl Parameter {
     ) -> Result<Cow<'rc, str>, RenderError> {
         match self {
             Parameter::Name(name) => Ok(Cow::Borrowed(name)),
-            Parameter::Path(p) => Ok(Cow::Borrowed(p.raw())),
+            Parameter::Path(p) => Ok(Cow::Borrowed(p.as_name())),
             Parameter::Subexpression(_) => self
                 .expand(registry, ctx, rc)
                 .map(|v| v.value().render())
@@ -1301,5 +1301,208 @@ mod test {
         r.set_recursive_lookup(true);
 
         r.assert_render_template(TEMPLATE, &data, "outer=outer inner=inner");
+    }
+
+    #[test]
+    fn test_bracketed_helper_identifier() {
+        let mut r = Registry::new();
+        r.register_helper(
+            r"\0",
+            Box::new(
+                |h: &Helper<'_>,
+                 _: &Registry<'_>,
+                 _: &Context,
+                 _: &mut RenderContext<'_, '_>,
+                 out: &mut dyn Output|
+                 -> Result<(), RenderError> {
+                    if let Some(arg) = h.param(0) {
+                        write!(out, "success!{}", arg.value().render())?;
+                    } else {
+                        out.write("success!")?;
+                    }
+                    Ok(())
+                },
+            ),
+        );
+        r.register_helper(
+            "my helper",
+            Box::new(
+                |h: &Helper<'_>,
+                 _: &Registry<'_>,
+                 _: &Context,
+                 _: &mut RenderContext<'_, '_>,
+                 out: &mut dyn Output|
+                 -> Result<(), RenderError> {
+                    if let Some(v) = h.hash_get("my key") {
+                        write!(out, "key={}", v.value().render())?;
+                    } else if let Some(arg) = h.param(0) {
+                        write!(out, "arg={}", arg.value().render())?;
+                    } else {
+                        out.write("no-arg")?;
+                    }
+                    Ok(())
+                },
+            ),
+        );
+        r.register_helper(
+            "a.b",
+            Box::new(
+                |h: &Helper<'_>,
+                 _: &Registry<'_>,
+                 _: &Context,
+                 _: &mut RenderContext<'_, '_>,
+                 out: &mut dyn Output|
+                 -> Result<(), RenderError> {
+                    write!(
+                        out,
+                        "dot:{}",
+                        h.param(0).map(|p| p.value().render()).unwrap_or_default()
+                    )?;
+                    Ok(())
+                },
+            ),
+        );
+        struct MyBlockHelper;
+        impl crate::HelperDef for MyBlockHelper {
+            fn call<'reg: 'rc, 'rc>(
+                &self,
+                h: &Helper<'rc>,
+                r: &'reg Registry<'reg>,
+                ctx: &'rc Context,
+                rc: &mut RenderContext<'reg, 'rc>,
+                out: &mut dyn Output,
+            ) -> Result<(), RenderError> {
+                out.write("[")?;
+                if let Some(arg) = h.param(0) {
+                    write!(out, "{}:", arg.value().render())?;
+                }
+                if let Some(t) = h.template() {
+                    t.render(r, ctx, rc, out)?;
+                }
+                out.write("]")?;
+                Ok(())
+            }
+        }
+        r.register_helper("my block", Box::new(MyBlockHelper));
+        r.register_helper(
+            "html<tag>",
+            Box::new(
+                |_: &Helper<'_>,
+                 _: &Registry<'_>,
+                 _: &Context,
+                 _: &mut RenderContext<'_, '_>,
+                 out: &mut dyn Output|
+                 -> Result<(), RenderError> {
+                    out.write("<b>ok</b>")?;
+                    Ok(())
+                },
+            ),
+        );
+        r.register_helper(
+            "echo",
+            Box::new(
+                |h: &Helper<'_>,
+                 _: &Registry<'_>,
+                 _: &Context,
+                 _: &mut RenderContext<'_, '_>,
+                 out: &mut dyn Output|
+                 -> Result<(), RenderError> {
+                    if let Some(arg) = h.param(0) {
+                        out.write(&arg.value().render())?;
+                    }
+                    Ok(())
+                },
+            ),
+        );
+
+        let data = json!({
+            r"\0": 456,
+            "my helper": "from-data",
+            "my key": "from-key",
+            "this": "this-value",
+            "a": { "b": "nested", "this": "nested-this" }
+        });
+
+        // Issue #552 reproduction: helper registered as "\0" invoked via {{[\0] ''}}
+        r.assert_render_template(r"{{[\0] ''}}", &data, "success!");
+        r.assert_render_template(r"{{[\0] '!'}}", &data, "success!!");
+
+        // Zero-arg bracketed helper call vs scoped/multi-segment data paths
+        r.assert_render_template(r"{{[\0]}}", &data, "success!");
+        r.assert_render_template(r"{{this.[\0]}}", &data, "456");
+        r.assert_render_template(r"{{./[\0]}}", &data, "456");
+        r.assert_render_template("{{[a].[b]}}", &data, "nested");
+        r.assert_render_template("{{[a].[this]}}", &data, "nested-this");
+        r.assert_render_template("{{[this]}}", &data, "this-value");
+        r.assert_render_template("{{this.[this]}}", &data, "this-value");
+
+        // Spaces, dots, bracketed path/array args, and bracketed hash keys
+        r.assert_render_template("{{[my helper] 'hi'}}", &data, "arg=hi");
+        r.assert_render_template("{{[my helper] [my key]}}", &data, "arg=from-key");
+        r.assert_render_template("{{[my helper] [1, 2]}}", &data, "arg=[1, 2]");
+        r.assert_render_template("{{[my helper]}}", &data, "no-arg");
+        r.assert_render_template("{{[my helper] [my key]='val'}}", &data, "key=val");
+        r.assert_render_template("{{[a.b] 'x'}}", &data, "dot:x");
+        r.assert_render_template("{{[a.b]}}", &data, "dot:");
+
+        // Unescaped HTML expressions and subexpressions
+        r.assert_render_template("{{{[html<tag>] ''}}}", &data, "<b>ok</b>");
+        r.assert_render_template("{{{[html<tag>]}}}", &data, "<b>ok</b>");
+        r.assert_render_template("{{&[html<tag>]}}", &data, "<b>ok</b>");
+        r.assert_render_template(r"{{echo ([\0] '')}}", &data, "success!");
+        r.assert_render_template(r"{{echo ([\0])}}", &data, "success!");
+
+        // Block helper with bracketed name
+        r.assert_render_template(
+            "{{#[my block] 'x'}}inner{{/[my block]}}",
+            &data,
+            "[x:inner]",
+        );
+        r.assert_render_template("{{#[my block]}}inner{{/[my block]}}", &data, "[inner]");
+
+        // Helper literally named "[\0]" should not match {{[\0] ''}}; error uses unbracketed name
+        let mut r2 = Registry::new();
+        r2.register_helper(
+            r"[\0]",
+            Box::new(
+                |_: &Helper<'_>,
+                 _: &Registry<'_>,
+                 _: &Context,
+                 _: &mut RenderContext<'_, '_>,
+                 out: &mut dyn Output|
+                 -> Result<(), RenderError> {
+                    out.write("wrong")?;
+                    Ok(())
+                },
+            ),
+        );
+        let err = r2.assert_render_template_err(r"{{[\0] ''}}", &data, None);
+        assert!(
+            matches!(
+                err.reason(),
+                crate::RenderErrorReason::HelperNotFound(name) if name == r"\0"
+            ),
+            "unexpected error: {err:?}"
+        );
+        // Zero-arg fallback to data when helper "\0" is not registered
+        r2.assert_render_template(r"{{[\0]}}", &data, "456");
+
+        // helperMissing receives the unbracketed helper name
+        r2.register_helper(
+            "helperMissing",
+            Box::new(
+                |h: &Helper<'_>,
+                 _: &Registry<'_>,
+                 _: &Context,
+                 _: &mut RenderContext<'_, '_>,
+                 out: &mut dyn Output|
+                 -> Result<(), RenderError> {
+                    write!(out, "missing:{}", h.name())?;
+                    Ok(())
+                },
+            ),
+        );
+        r2.assert_render_template(r"{{[no such] ''}}", &data, "missing:no such");
+        r2.assert_render_template(r"{{[no such]}}", &data, "missing:no such");
     }
 }

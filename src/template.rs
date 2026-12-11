@@ -314,7 +314,7 @@ impl Parameter {
     pub fn as_name(&self) -> Option<&str> {
         match self {
             Parameter::Name(n) => Some(n),
-            Parameter::Path(p) => Some(p.raw()),
+            Parameter::Path(p) => Some(p.as_name()),
             _ => None,
         }
     }
@@ -334,6 +334,12 @@ impl Parameter {
             format!("{self:?}")
         }
     }
+}
+
+fn unquote_identifier(s: &str) -> &str {
+    s.strip_prefix('[')
+        .and_then(|inner| inner.strip_suffix(']'))
+        .unwrap_or(s)
 }
 
 impl Template {
@@ -374,11 +380,12 @@ impl Template {
         let rule = name_node.as_rule();
         let name_span = name_node.as_span();
         match rule {
-            Rule::identifier
-            | Rule::partial_identifier
-            | Rule::opt_identifier
-            | Rule::opt_partial_identifier
-            | Rule::invert_tag_item => Ok(Parameter::Name(name_span.as_str().to_owned())),
+            Rule::identifier | Rule::opt_identifier => Ok(Parameter::Name(
+                unquote_identifier(name_span.as_str()).to_owned(),
+            )),
+            Rule::partial_identifier | Rule::opt_partial_identifier | Rule::invert_tag_item => {
+                Ok(Parameter::Name(name_span.as_str().to_owned()))
+            }
             Rule::reference => {
                 let paths = parse_json_path_from_iter(it, name_span.end());
                 Ok(Parameter::Path(Path::new(name_span.as_str(), paths)))
@@ -467,7 +474,7 @@ impl Template {
         let name = it.next().unwrap();
         let name_node = name.as_span();
         // identifier
-        let key = name_node.as_str().to_owned();
+        let key = unquote_identifier(name_node.as_str()).to_owned();
 
         let value = Template::parse_param(source, it.by_ref(), limit)?;
         Ok((key, value))
@@ -480,12 +487,12 @@ impl Template {
         let p1_name = it.next().unwrap();
         let p1_name_span = p1_name.as_span();
         // identifier
-        let p1 = p1_name_span.as_str().to_owned();
+        let p1 = unquote_identifier(p1_name_span.as_str()).to_owned();
 
         let p2 = it.peek().and_then(|p2_name| {
             let p2_name_span = p2_name.as_span();
             if p2_name_span.end() <= limit {
-                Some(p2_name_span.as_str().to_owned())
+                Some(unquote_identifier(p2_name_span.as_str()).to_owned())
             } else {
                 None
             }
@@ -1604,5 +1611,18 @@ mod test {
         let s = "{{#if 1}}\n{{~else if 0 }}\n{{/if}}";
         let result = Template::compile(s);
         assert!(result.is_ok(), "failed to compile: {:?}", result.err());
+    }
+
+    #[test]
+    fn test_bracketed_block_helper_mismatch() {
+        let err = Template::compile("{{#[my block]}}inner{{/[other]}}").unwrap_err();
+        assert!(
+            matches!(
+                err.reason(),
+                TemplateErrorReason::MismatchingClosedHelper(open, close)
+                    if open == "my block" && close == "other"
+            ),
+            "unexpected error: {err:?}"
+        );
     }
 }
