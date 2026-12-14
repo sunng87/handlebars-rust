@@ -50,6 +50,21 @@ impl Path {
         }
     }
 
+    pub(crate) fn as_name(&self) -> &str {
+        match self {
+            Path::Relative((segs, raw)) => {
+                if let [PathSeg::Named(name)] = segs.as_slice()
+                    && raw.strip_prefix('[').and_then(|s| s.strip_suffix(']'))
+                        == Some(name.as_str())
+                {
+                    return name;
+                }
+                raw
+            }
+            Path::Local((_, _, raw)) => raw,
+        }
+    }
+
     pub(crate) fn current() -> Path {
         Path::Relative((Vec::with_capacity(0), String::new()))
     }
@@ -111,11 +126,14 @@ where
             Rule::path_up => {
                 path_stack.push(PathSeg::Ruled(Rule::path_up));
             }
-            Rule::path_id | Rule::path_raw_id => {
+            Rule::path_id => {
                 let name = n.as_str();
                 if name != "this" {
                     path_stack.push(PathSeg::Named(name.to_string()));
                 }
+            }
+            Rule::path_raw_id => {
+                path_stack.push(PathSeg::Named(n.as_str().to_string()));
             }
             _ => {}
         }
