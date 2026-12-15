@@ -704,11 +704,17 @@ impl Template {
                 let rule = pair.as_rule();
                 let span = pair.as_span();
 
-                let is_trailing_string = rule != Rule::template
+                let has_skipped_whitespace = rule != Rule::template
                     && span.start() != prev_end
-                    && !omit_pro_ws
                     && rule != Rule::raw_text
                     && rule != Rule::raw_block_text;
+                let is_trailing_string = has_skipped_whitespace && !omit_pro_ws;
+
+                if has_skipped_whitespace && omit_pro_ws {
+                    // the whitespace was dropped by a trailing `~`, which also
+                    // covers the newline of a standalone statement
+                    trim_line_required = false;
+                }
 
                 if is_trailing_string {
                     // trailing string check
