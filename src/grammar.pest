@@ -7,7 +7,11 @@ escape = @{ ("\\" ~ "{{" ~ "{{"?) | ("\\" ~ "\\"+ ~ &"{{") }
 // repetition into a skip_until scan instead of matching one character per rule call.
 raw_chunk = @{ !("{{" | "\\") ~ ANY ~ (!("{{" | "\\") ~ ANY)* }
 raw_text = ${ ( escape | raw_chunk | "\\" )+ }
-raw_block_text = ${ ( escape | (!"{{{{" ~ ANY) )* }
+raw_block_text = ${ raw_block_content }
+raw_block_content = _{ ( escape | raw_block_nested | (!"{{{{" ~ ANY) )* }
+// A raw block inside raw block content is kept as text. Like handlebars.js, nested
+// openers and closers are only balanced, so the outer block ends at its own closer.
+raw_block_nested = _{ "{{{{" ~ !"/" ~ raw_block_content ~ "{{{{/" ~ symbol_char+ ~ "}}}}" }
 
 literal = { string_literal |
             array_literal |
