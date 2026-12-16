@@ -69,6 +69,10 @@ pub struct BlockContext<'rc> {
     block_partials: BTreeMap<String, &'rc Template>,
     /// local variables in current context
     local_variables: LocalVars,
+    /// whether block params of outer blocks are hidden from this block,
+    /// set for the block of a partial so the partial cannot see the
+    /// block params of its caller
+    block_params_boundary: bool,
 }
 
 impl<'rc> BlockContext<'rc> {
@@ -148,5 +152,15 @@ impl<'rc> BlockContext<'rc> {
     /// Set a block parameter into this block.
     pub fn set_block_param(&mut self, key: &'rc str, value: BlockParamHolder) {
         self.block_params.data.insert(key, value);
+    }
+
+    /// Whether block params of outer blocks are hidden from this block.
+    pub(crate) fn is_block_params_boundary(&self) -> bool {
+        self.block_params_boundary
+    }
+
+    /// Hide block params of outer blocks from this block.
+    pub(crate) fn set_block_params_boundary(&mut self, boundary: bool) {
+        self.block_params_boundary = boundary;
     }
 }
