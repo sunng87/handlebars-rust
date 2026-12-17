@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use serde::Serialize;
 use serde_json::value::{Value as Json, to_value};
 use smol_str::SmolStr;
@@ -61,14 +63,25 @@ impl<'rc> From<Json> for ScopedJson<'rc> {
 ///
 #[derive(Debug, Clone)]
 pub struct PathAndJson<'rc> {
-    relative_path: Option<SmolStr>,
+    relative_path: Option<Cow<'rc, SmolStr>>,
     value: ScopedJson<'rc>,
 }
 
 impl<'rc> PathAndJson<'rc> {
     pub fn new(relative_path: Option<SmolStr>, value: ScopedJson<'rc>) -> PathAndJson<'rc> {
         PathAndJson {
-            relative_path,
+            relative_path: relative_path.map(Cow::Owned),
+            value,
+        }
+    }
+
+    /// Like `new`, but borrows the relative path instead of owning a copy.
+    pub(crate) fn with_borrowed_path(
+        relative_path: &'rc SmolStr,
+        value: ScopedJson<'rc>,
+    ) -> PathAndJson<'rc> {
+        PathAndJson {
+            relative_path: Some(Cow::Borrowed(relative_path)),
             value,
         }
     }
@@ -76,7 +89,7 @@ impl<'rc> PathAndJson<'rc> {
     /// Returns relative path when the value is referenced
     /// If the value is from a literal, the path is `None`
     pub fn relative_path(&self) -> Option<&SmolStr> {
-        self.relative_path.as_ref()
+        self.relative_path.as_deref()
     }
 
     /// Returns full path to this value if any
