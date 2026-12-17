@@ -50,6 +50,13 @@ impl Path {
         }
     }
 
+    pub(crate) fn raw_string(&self) -> &String {
+        match self {
+            Path::Relative((_, raw)) => raw,
+            Path::Local((_, _, raw)) => raw,
+        }
+    }
+
     pub(crate) fn current() -> Path {
         Path::Relative((Vec::with_capacity(0), String::new()))
     }

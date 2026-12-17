@@ -661,18 +661,18 @@ impl Parameter {
         match self {
             Parameter::Name(name) => {
                 // FIXME: raise error when expanding with name?
-                Ok(PathAndJson::new(Some(name.to_owned()), ScopedJson::Missing))
+                Ok(PathAndJson::with_borrowed_path(name, ScopedJson::Missing))
             }
             Parameter::Path(path) => {
                 if let Some(rc_context) = rc.context() {
                     let result = rc.evaluate2(&rc_context, path)?;
-                    Ok(PathAndJson::new(
-                        Some(path.raw().to_owned()),
+                    Ok(PathAndJson::with_borrowed_path(
+                        path.raw_string(),
                         ScopedJson::Derived(result.as_json().clone()),
                     ))
                 } else {
                     let result = rc.evaluate2(ctx, path)?;
-                    Ok(PathAndJson::new(Some(path.raw().to_owned()), result))
+                    Ok(PathAndJson::with_borrowed_path(path.raw_string(), result))
                 }
             }
             Parameter::Literal(j) => Ok(PathAndJson::new(None, ScopedJson::Constant(j))),
