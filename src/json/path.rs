@@ -27,6 +27,11 @@ pub enum Path {
 impl Path {
     pub(crate) fn new(raw: &str, segs: Vec<PathSeg>) -> Path {
         if let Some((level, name)) = get_local_path_and_level(&segs) {
+            // a bare `@root` parses as a local variable named `root`, but it
+            // refers to the root context, like `@root/...` does
+            if level == 0 && segs.len() == 2 && name == "root" {
+                return Path::Relative((vec![PathSeg::Ruled(Rule::path_root)], raw.to_owned()));
+            }
             Path::Local((level, name, raw.to_owned()))
         } else {
             Path::Relative((segs, raw.to_owned()))
