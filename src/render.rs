@@ -1182,6 +1182,17 @@ mod test {
     }
 
     #[test]
+    fn test_current_context_dot() {
+        let r = Registry::new();
+        r.assert_render_template("test: {{.}}", &json!(null), "test: ");
+        r.assert_render_template("Hello {{.}}", &"world", "Hello world");
+        r.assert_render_template("{{#each this}}{{.}},{{/each}}", &json!([1, 2, 3]), "1,2,3,");
+        r.assert_render_template("{{#with a}}{{.}}{{/with}}", &json!({"a": "b"}), "b");
+        r.assert_render_template("{{#if .}}yes{{/if}}", &true, "yes");
+        r.assert_render_template("a {{~ . ~}} b", &"x", "axb");
+    }
+
+    #[test]
     fn test_zero_args_heler() {
         let mut r = Registry::new();
 

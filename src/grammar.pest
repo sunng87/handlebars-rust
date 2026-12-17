@@ -139,7 +139,9 @@ path_up = { ".." }
 path_key = _{ "[" ~  path_raw_id ~ "]" }
 path_root = { "@root" }
 path_current = _{ "this" ~ path_sep | "./" }
+// A lone `.` is the current context, like `this`.
+path_current_dot = _{ "." ~ !("." | "/" | "[" | symbol_char) }
 path_item = _{ path_id|path_key }
 path_local = { "@" }
-path_inline = ${ path_current? ~ (path_root ~ path_sep)? ~ path_local? ~ (path_up ~ path_sep)*  ~ path_item ~ (path_sep ~  path_item)* }
+path_inline = ${ path_current_dot | path_current? ~ (path_root ~ path_sep)? ~ path_local? ~ (path_up ~ path_sep)*  ~ path_item ~ (path_sep ~  path_item)* }
 path = _{ path_inline ~ EOI }
