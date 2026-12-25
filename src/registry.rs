@@ -44,7 +44,7 @@ use rust_embed::RustEmbed;
 /// parameters (and because traits cannot be aliased using `type`).
 pub type EscapeFn = Arc<dyn Fn(&str) -> String + Send + Sync>;
 
-/// The default *escape fn* replaces the characters `&"<>`
+/// The default *escape fn* replaces the characters ``&"<>'`=``
 /// with the equivalent html / xml entities.
 pub fn html_escape(data: &str) -> String {
     str::escape_html(data)
