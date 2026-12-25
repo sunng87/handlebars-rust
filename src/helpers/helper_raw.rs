@@ -43,4 +43,35 @@ mod test {
         let r = handlebars.render("t0", &());
         assert_eq!(r.ok().unwrap(), "a{{content}}{{else}}hello");
     }
+
+    #[test]
+    fn test_nested_raw_block() {
+        let handlebars = Registry::new();
+
+        // raw blocks nested in raw block content are kept as text, like handlebars.js
+        for (template, expected) in [
+            (
+                "{{{{raw}}}} {{{{b}}}} {{{{/b}}}} {{{{/raw}}}}",
+                " {{{{b}}}} {{{{/b}}}} ",
+            ),
+            (
+                "{{{{raw}}}} {{{{raw}}}} {{{{/raw}}}} {{{{/raw}}}}",
+                " {{{{raw}}}} {{{{/raw}}}} ",
+            ),
+            (
+                "{{{{raw}}}}{{{{a}}}}{{{{b c}}}}{{x}}{{{{/b}}}}{{{{/a}}}}{{{{/raw}}}}",
+                "{{{{a}}}}{{{{b c}}}}{{x}}{{{{/b}}}}{{{{/a}}}}",
+            ),
+        ] {
+            assert_eq!(handlebars.render_template(template, &()).unwrap(), expected);
+        }
+
+        // a nested raw block left open, or closers in the wrong order, are errors
+        for template in [
+            "{{{{raw}}}} {{{{b}}}} {{{{/raw}}}}",
+            "{{{{raw}}}} {{{{b}}}} {{{{/raw}}}} {{{{/b}}}}",
+        ] {
+            assert!(handlebars.render_template(template, &()).is_err());
+        }
+    }
 }
