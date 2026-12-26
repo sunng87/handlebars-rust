@@ -300,7 +300,7 @@ fn template_segment(template_str: &str, line: usize, col: usize) -> String {
             if line_count == line - 1 {
                 buf.push_str("     |");
                 for c in 0..line_content.len() {
-                    if c != col {
+                    if c + 1 != col {
                         buf.push('-');
                     } else {
                         buf.push('^');
@@ -359,5 +359,15 @@ mod test {
             reason2.downcast_ref::<RenderErrorReason>().unwrap(),
             RenderErrorReason::TemplateNotFound(_)
         ));
+    }
+
+    #[test]
+    fn test_template_segment_caret_points_at_column() {
+        let err = crate::Template::compile("{{#if a}}x{{/unless}}").unwrap_err();
+        assert_eq!(err.pos(), Some((1, 11)));
+        assert_eq!(
+            err.segment.as_deref(),
+            Some("   0 | {{#if a}}x{{/unless}}\n     |----------^----------\n")
+        );
     }
 }
