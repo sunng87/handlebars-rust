@@ -161,7 +161,7 @@ impl JsonTruthy for Json {
                     n.as_f64().is_some_and(|f| !f.is_nan())
                 } else {
                     // there is no inifity in json/serde_json
-                    n.as_f64().is_some_and(f64::is_normal)
+                    n.as_f64().is_some_and(|f| f != 0.0 && !f.is_nan())
                 }
             }
             Json::Null => false,
@@ -199,6 +199,12 @@ fn test_json_number_truthy() {
 
     assert!(!json!(f64::NAN).is_truthy(false));
     assert!(!json!(f64::NAN).is_truthy(true));
+
+    assert!(json!(1e-310f64).is_truthy(false));
+    assert!(json!(1e-310f64).is_truthy(true));
+
+    assert!(!json!(-0.0f64).is_truthy(false));
+    assert!(json!(-0.0f64).is_truthy(true));
 
     // there is no infinity in json/serde_json
     // assert!(json!(f64::INFINITY).is_truthy(false));
