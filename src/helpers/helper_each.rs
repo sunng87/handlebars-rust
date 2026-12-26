@@ -99,6 +99,7 @@ impl HelperDef for EachHelper {
                             let index = to_json(i);
                             block.set_local_var("first", to_json(is_first));
                             block.set_local_var("last", to_json(is_last));
+                            block.set_local_var("key", index.clone());
                             block.set_local_var("index", index.clone());
 
                             update_block_context(block, array_path, i.to_string(), is_first, v);
@@ -441,6 +442,16 @@ mod test {
             "{{#each this}}each block{{else}}else block{{/each}}",
             &json!("strings aren't iterable"),
             "else block",
+        );
+    }
+
+    #[test]
+    fn test_each_array_key() {
+        let reg = Registry::new();
+        reg.assert_render_template(
+            "{{#each this}}{{@key}}:{{this}}|{{/each}}",
+            &json!(["a", "b"]),
+            "0:a|1:b|",
         );
     }
 
