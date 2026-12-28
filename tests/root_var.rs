@@ -20,3 +20,21 @@ fn test_root_var() {
         "top: 1;top: 2;top: 3;top: 4;",
     );
 }
+
+#[test]
+fn test_bare_root_var() {
+    let hbs = Handlebars::new();
+
+    let data = json!({
+        "a": {"x": 1},
+        "b": "top"
+    });
+
+    hbs.assert_render_template(
+        "{{#with a}}{{#each @root}}{{@key}};{{/each}}{{/with}}",
+        &data,
+        "a;b;",
+    );
+    hbs.assert_render_template("{{#with a}}{{lookup @root \"b\"}}{{/with}}", &data, "top");
+    hbs.assert_render_template("{{@root}}", &json!("top"), "top");
+}
