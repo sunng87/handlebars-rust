@@ -8,7 +8,7 @@ use crate::block::{BlockContext, BlockParamHolder};
 use crate::error::{RenderError, RenderErrorReason};
 use crate::grammar::Rule;
 use crate::json::path::{PathSeg, merge_json_path};
-use crate::json::value::ScopedJson;
+use crate::json::value::{ScopedJson, parse_json_index};
 use crate::util::extend;
 
 pub type Object = HashMap<String, Json>;
@@ -117,10 +117,9 @@ fn parse_json_visitor<'a>(
 
 fn get_data<'a>(d: Option<&'a Json>, p: &str) -> Result<Option<&'a Json>, RenderError> {
     let result = match d {
-        Some(Json::Array(l)) => p
-            .parse::<usize>()
-            .map(|idx_u| l.get(idx_u))
-            .map_err(|_| RenderErrorReason::InvalidJsonIndex(p.to_owned()))?,
+        Some(Json::Array(l)) => parse_json_index(p)
+            .map(|idx| l.get(idx))
+            .ok_or_else(|| RenderErrorReason::InvalidJsonIndex(p.to_owned()))?,
         Some(Json::Object(m)) => m.get(p),
         Some(_) => None,
         None => None,
@@ -370,6 +369,32 @@ mod test {
             navigate_from_root(&ctx, "age").unwrap().render(),
             "27".to_string()
         );
+    }
+
+    #[test]
+    fn test_navigation_array_index() {
+        let ctx = Context::wraps(json!({ "arr": ["a", "b", "c"] })).unwrap();
+
+        assert_eq!(navigate_from_root(&ctx, "arr.[0]").unwrap().render(), "a");
+        assert_eq!(navigate_from_root(&ctx, "arr.[1]").unwrap().render(), "b");
+
+        // out of range is a miss, not an error
+        assert!(matches!(
+            navigate_from_root(&ctx, "arr.[3]").unwrap(),
+            ScopedJson::Missing
+        ));
+
+        // like handlebars.js, only a canonical integer is an index; "01" and
+        // "+1" used to be parsed as 1 and returned the second element
+        for path in ["arr.[01]", "arr.[+1]", "arr.[-1]", "arr.[1.5]", "arr.[x]"] {
+            assert!(
+                matches!(
+                    navigate_from_root(&ctx, path).unwrap_err().reason(),
+                    RenderErrorReason::InvalidJsonIndex(_)
+                ),
+                "{path}"
+            );
+        }
     }
 
     #[test]

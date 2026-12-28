@@ -4,7 +4,7 @@ use crate::RenderErrorReason;
 use crate::context::Context;
 use crate::error::RenderError;
 use crate::helpers::HelperDef;
-use crate::json::value::ScopedJson;
+use crate::json::value::{ScopedJson, parse_json_index};
 use crate::registry::Registry;
 use crate::render::{Helper, RenderContext};
 
@@ -30,11 +30,7 @@ impl HelperDef for LookupHelper {
         // index and an object accepts a number as key.
         let value = match (collection_value.value(), index.value()) {
             (Json::Array(v), Json::Number(n)) => n.as_u64().and_then(|u| v.get(u as usize)),
-            (Json::Array(v), Json::String(s)) => s
-                .parse::<usize>()
-                .ok()
-                .filter(|u| u.to_string() == *s)
-                .and_then(|u| v.get(u)),
+            (Json::Array(v), Json::String(s)) => parse_json_index(s).and_then(|u| v.get(u)),
             (Json::Object(m), Json::String(k)) => m.get(k),
             (Json::Object(m), Json::Number(n)) => m.get(&n.to_string()),
             _ => None,

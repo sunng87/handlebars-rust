@@ -152,6 +152,17 @@ pub fn as_string(src: &Json) -> Option<&str> {
     src.as_str()
 }
 
+/// Parse a path segment into an array index the way handlebars.js does.
+///
+/// Only the canonical decimal form of a non-negative integer (`"0"`, `"1"`,
+/// `"42"`) addresses an element. `"01"`, `"+1"`, `"-1"` and `"1.5"` are plain
+/// property names in JavaScript, so they are not indices here either.
+pub(crate) fn parse_json_index(seg: &str) -> Option<usize> {
+    seg.parse::<usize>()
+        .ok()
+        .filter(|idx| idx.to_string() == seg)
+}
+
 impl JsonTruthy for Json {
     fn is_truthy(&self, include_zero: bool) -> bool {
         match *self {
@@ -206,4 +217,26 @@ fn test_json_number_truthy() {
 
     // assert!(json!(f64::NEG_INFINITY).is_truthy(false));
     // assert!(json!(f64::NEG_INFINITY).is_truthy(true));
+}
+
+#[test]
+fn test_parse_json_index() {
+    assert_eq!(parse_json_index("0"), Some(0));
+    assert_eq!(parse_json_index("1"), Some(1));
+    assert_eq!(parse_json_index("42"), Some(42));
+
+    // parse as numbers, but are plain property names in JavaScript
+    for seg in [
+        "",
+        "01",
+        "+1",
+        "-1",
+        "1.5",
+        " 1",
+        "1 ",
+        "x",
+        "18446744073709551616",
+    ] {
+        assert_eq!(parse_json_index(seg), None, "{seg:?}");
+    }
 }
