@@ -657,13 +657,17 @@ impl Template {
             let current_start = pair_span.start();
             let span_length = pair_span.end() - current_start;
             let leading_space_offset = s.len() - span_length;
+            // `{{` has no meaning in a raw block, so only `\{{{{` is an escape there
+            let in_raw_block = pair.as_rule() == Rule::raw_block_text;
 
             // we would like to iterate pair reversely in order to remove certain
             // index from our string buffer so here we convert the inner pairs to
             // a vector.
             for sub_pair in pair.into_inner().rev() {
                 // remove escaped backslash
-                if sub_pair.as_rule() == Rule::escape {
+                if sub_pair.as_rule() == Rule::escape
+                    && (!in_raw_block || sub_pair.as_str().starts_with(r"\{{{{"))
+                {
                     let escape_span = sub_pair.as_span();
 
                     let backslash_pos = escape_span.start();

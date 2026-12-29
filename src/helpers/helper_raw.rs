@@ -32,6 +32,21 @@ mod test {
     use crate::registry::Registry;
 
     #[test]
+    fn test_raw_block_preserves_backslashes() {
+        let handlebars = Registry::new();
+
+        let r = handlebars.render_template(
+            r"{{{{raw}}}}plain \{{escaped}} and \\{{escaped}}{{{{/raw}}}}",
+            &(),
+        );
+        assert_eq!(r.ok().unwrap(), r"plain \{{escaped}} and \\{{escaped}}");
+
+        // four braces need the backslash, because they would end the block
+        let r = handlebars.render_template(r"{{{{raw}}}}a \{{{{b}}}}{{{{/raw}}}}", &());
+        assert_eq!(r.ok().unwrap(), "a {{{{b}}}}");
+    }
+
+    #[test]
     fn test_raw_helper() {
         let mut handlebars = Registry::new();
         assert!(
