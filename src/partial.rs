@@ -738,6 +738,57 @@ outer third line",
     }
 
     #[test]
+    fn test_non_standalone_partial_no_indent() {
+        let mut hb = Registry::new();
+        hb.register_partial("system", "{{#if system_prompt}}{{{system_prompt}}} {{/if}}")
+            .unwrap();
+        hb.register_partial("user", "User: {{>system}}{{{prompt}}}")
+            .unwrap();
+        hb.register_partial("multi", "a\nb\nc").unwrap();
+
+        hb.assert_render_template(
+            "{{>user system_prompt=\"hello\" prompt=\"world\"}}",
+            &(),
+            "User: hello world",
+        );
+        hb.assert_render_template("{{>user prompt=\"world\"}}", &(), "User: world");
+        hb.assert_render_template(
+            "{{>user}}",
+            &json!({"system_prompt": "<<SYS>>\nhello\n<</SYS>>\n\n", "prompt": "world"}),
+            "User: <<SYS>>\nhello\n<</SYS>>\n\n world",
+        );
+
+        // Inline partial after text at end of line should not inherit the space before it.
+        hb.assert_render_template("User: {{> multi}}\n", &(), "User: a\nb\nc\n");
+
+        // Partial followed by text on the same line is not standalone, so leading spaces
+        // stay on the first line only and do not indent subsequent lines of the partial.
+        hb.assert_render_template("  {{> multi}} tail\n", &(), "  a\nb\nc tail\n");
+
+        // Inline partial inside an indented standalone partial inherits only the outer indent.
+        hb.register_partial("wrapped", "User: {{> multi}}").unwrap();
+        hb.assert_render_template(
+            "<div>\n  {{> wrapped}}\n</div>\n",
+            &(),
+            "<div>\n  User: a\n  b\n  c</div>\n",
+        );
+
+        // Standalone indented partial at EOF of another partial still accumulates indent.
+        hb.register_partial("dude", "{{name}}\n {{> url}}").unwrap();
+        hb.register_partial("url", "{{url}}!\n").unwrap();
+        hb.assert_render_template(
+            "Dudes:\n{{#each dudes}}\n  {{> dude}}\n{{/each}}",
+            &json!({
+                "dudes": [
+                    {"name": "Yehuda", "url": "http://yehuda"},
+                    {"name": "Alan", "url": "http://alan"},
+                ]
+            }),
+            "Dudes:\n  Yehuda\n   http://yehuda!\n  Alan\n   http://alan!\n",
+        );
+    }
+
+    #[test]
     fn test_issue_534() {
         let t1 = "{{title}}";
         let t2 = "{{#each modules}}{{> (lookup this \"module\") content name=0}}{{/each}}";

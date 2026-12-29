@@ -959,9 +959,10 @@ impl Template {
                                     options.is_partial,
                                 );
 
-                                // indent for partial expression >
+                                // indent for standalone partial expression >
                                 let mut indent = None;
                                 if rule == Rule::partial_expression
+                                    && trim_line_required
                                     && !options.prevent_indent
                                     && !exp.omit_pre_ws
                                 {
