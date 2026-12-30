@@ -79,6 +79,8 @@ pub enum RenderErrorReason {
     PartialNotFound(String),
     #[error("Partial block cound not be found")]
     PartialBlockNotFound,
+    #[error("Contextual escaping does not know the position of {0} in the HTML document")]
+    UnknownHtmlPosition(&'static str),
     #[error("Helper not found {0}")]
     HelperNotFound(String),
     #[error("Helper/Decorator {0} param at index {1} required but not found")]

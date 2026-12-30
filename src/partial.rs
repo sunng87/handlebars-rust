@@ -4,6 +4,7 @@ use serde_json::Value as Json;
 
 use crate::block::BlockContext;
 use crate::context::{Context, merge_json};
+use crate::contextual::HtmlState;
 use crate::error::RenderError;
 use crate::output::Output;
 use crate::registry::Registry;
@@ -12,6 +13,14 @@ use crate::template::Template;
 use crate::{Path, RenderErrorReason, StringOutput};
 
 pub(crate) const PARTIAL_BLOCK: &str = "@partial-block";
+
+/// The block of a partial. It is rendered before the partial, which writes it with `@partial-block`.
+#[derive(Clone, Debug)]
+pub(crate) struct RenderedBlock {
+    content: String,
+    /// Contextual escaping has escaped values in the block for the text of an element
+    has_escaped_values: bool,
+}
 
 fn find_partial<'reg: 'rc, 'rc>(
     rc: &RenderContext<'reg, 'rc>,
@@ -51,8 +60,17 @@ pub fn expand_partial<'reg: 'rc, 'rc>(
 
     // check if referencing partial_block
     if tname == PARTIAL_BLOCK {
-        if let Some(Some(content)) = rc.peek_partial_block() {
-            out.write(content.as_str())?;
+        if let Some(Some(block)) = rc.peek_partial_block() {
+            if block.has_escaped_values {
+                let is_accepted = out
+                    .html_state(&rc.html_state)
+                    .is_some_and(HtmlState::accepts_escaped_html);
+                if !is_accepted {
+                    return Err(RenderErrorReason::UnknownHtmlPosition(PARTIAL_BLOCK).into());
+                }
+            }
+            out.write(&block.content)?;
+            rc.has_escaped_values |= block.has_escaped_values;
             Ok(())
         } else if let Some(fallback) = d.template() {
             // no partial_block for this scope, render fallback from block syntax
@@ -149,10 +167,18 @@ pub fn expand_partial<'reg: 'rc, 'rc>(
         if original_partial.is_some() {
             if let Some(current_parital_block) = d.template() {
                 let mut tmp_out = StringOutput::new();
+                let html_state_before = std::mem::take(&mut rc.html_state);
+                let had_escaped_values = std::mem::take(&mut rc.has_escaped_values);
                 // render will also eval the block, so any inline directives will be
                 // evaluated
                 current_parital_block.render(r, ctx, rc, &mut tmp_out)?;
-                rc.push_partial_block(Some(tmp_out.into_string()?));
+                rc.html_state = html_state_before;
+                let has_escaped_values =
+                    std::mem::replace(&mut rc.has_escaped_values, had_escaped_values);
+                rc.push_partial_block(Some(RenderedBlock {
+                    content: tmp_out.into_string()?,
+                    has_escaped_values,
+                }));
             } else {
                 rc.push_partial_block(None);
             }

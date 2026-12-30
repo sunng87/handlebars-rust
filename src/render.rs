@@ -7,11 +7,13 @@ use serde_json::value::Value as Json;
 
 use crate::block::BlockContext;
 use crate::context::Context;
+use crate::contextual::HtmlState;
 use crate::error::RenderError;
 use crate::helpers::HelperDef;
 use crate::json::path::Path;
 use crate::json::value::{JsonRender, PathAndJson, ScopedJson};
 use crate::output::{Output, StringOutput};
+use crate::partial::RenderedBlock;
 use crate::registry::Registry;
 use crate::support;
 use crate::support::str::newline_matcher;
@@ -46,7 +48,7 @@ pub struct RenderContext<'reg: 'rc, 'rc> {
     // for `@partial-block` referencing. If it's a `{{> partial}}`, push `None`
     // to stack and report error when child partial try to referencing
     // `@partial-block`.
-    partial_block_stack: VecDeque<Option<String>>,
+    partial_block_stack: VecDeque<Option<RenderedBlock>>,
     local_helpers: BTreeMap<String, Rc<dyn HelperDef + Send + Sync + 'rc>>,
     /// current template name
     current_template: Option<&'rc String>,
@@ -69,6 +71,13 @@ pub struct RenderContext<'reg: 'rc, 'rc> {
     // Threads the recursive_lookup state from the registry down
     // through to the context navigation layer
     recursive_lookup: bool,
+
+    // The position in the HTML document where the current helper was called,
+    // for contextual escaping. A template that the helper renders to a string
+    // starts there.
+    pub(crate) html_state: HtmlState,
+    // Set when contextual escaping has escaped a value
+    pub(crate) has_escaped_values: bool,
 }
 
 impl<'reg: 'rc, 'rc> RenderContext<'reg, 'rc> {
@@ -92,6 +101,8 @@ impl<'reg: 'rc, 'rc> RenderContext<'reg, 'rc> {
             modified_context,
             dev_mode_templates: None,
             recursive_lookup: false,
+            html_state: HtmlState::default(),
+            has_escaped_values: false,
         }
     }
 
@@ -184,7 +195,7 @@ impl<'reg: 'rc, 'rc> RenderContext<'reg, 'rc> {
         None
     }
 
-    pub(crate) fn push_partial_block(&mut self, partial_block: Option<String>) {
+    pub(crate) fn push_partial_block(&mut self, partial_block: Option<RenderedBlock>) {
         self.partial_block_stack.push_front(partial_block);
     }
 
@@ -192,7 +203,7 @@ impl<'reg: 'rc, 'rc> RenderContext<'reg, 'rc> {
         self.partial_block_stack.pop_front();
     }
 
-    pub(crate) fn peek_partial_block(&self) -> Option<&Option<String>> {
+    pub(crate) fn peek_partial_block(&self) -> Option<&Option<RenderedBlock>> {
         self.partial_block_stack.front()
     }
 
@@ -797,7 +808,15 @@ fn render_helper<'reg: 'rc, 'rc>(
             indent_directive_before || (ht.indent_before_write && rc.get_trailine_newline()),
         );
 
-        helper_def.call(&h, registry, ctx, rc, out)?;
+        if registry.contextual_escape()
+            && let Some(html_state) = out.html_state(&rc.html_state).cloned()
+        {
+            let html_state_before = std::mem::replace(&mut rc.html_state, html_state);
+            helper_def.call(&h, registry, ctx, rc, out)?;
+            rc.html_state = html_state_before;
+        } else {
+            helper_def.call(&h, registry, ctx, rc, out)?;
+        }
 
         if rc.get_content_produced() {
             rc.set_indent_before_write(rc.get_trailine_newline());
@@ -826,11 +845,30 @@ fn render_helper<'reg: 'rc, 'rc>(
     }
 }
 
-pub(crate) fn do_escape(r: &Registry<'_>, rc: &RenderContext<'_, '_>, content: String) -> String {
-    if !rc.is_disable_escape() {
-        r.get_escape_fn()(&content)
+pub(crate) fn do_escape<'a>(
+    r: &Registry<'_>,
+    rc: &mut RenderContext<'_, '_>,
+    value: &'a Json,
+    out: &mut dyn Output,
+) -> Result<Cow<'a, str>, RenderError> {
+    if r.contextual_escape() && !rc.is_disable_escape() {
+        rc.has_escaped_values = true;
+        let state = out
+            .html_state(&rc.html_state)
+            .ok_or_else(|| RenderErrorReason::UnknownHtmlPosition("this output"))?;
+        return Ok(Cow::Owned(state.escape(value)));
+    }
+
+    // Use string values from the borrowed data instead of
+    // rendering them to an owned copy first.
+    let content = match value {
+        Json::String(s) => Cow::Borrowed(s.as_str()),
+        _ => Cow::Owned(value.render()),
+    };
+    if rc.is_disable_escape() {
+        Ok(content)
     } else {
-        content
+        Ok(Cow::Owned(r.get_escape_fn()(&content)))
     }
 }
 
@@ -904,19 +942,8 @@ impl Renderable for TemplateElement {
                                 }
                             }
                         } else {
-                            // Escape string values from the borrowed data instead of
-                            // rendering them to an owned copy first.
-                            if let Json::String(s) = context_json.value() {
-                                if rc.is_disable_escape() {
-                                    indent_aware_write(s, rc, out)
-                                } else {
-                                    indent_aware_write(&registry.get_escape_fn()(s), rc, out)
-                                }
-                            } else {
-                                let rendered = context_json.value().render();
-                                let output = do_escape(registry, rc, rendered);
-                                indent_aware_write(output.as_ref(), rc, out)
-                            }
+                            let output = do_escape(registry, rc, context_json.value(), out)?;
+                            indent_aware_write(&output, rc, out)
                         }
                     }
                 } else {
