@@ -25,7 +25,9 @@ impl HelperDef for WithHelper {
             .param(0)
             .ok_or(RenderErrorReason::ParamNotFoundForIndex("with", 0))?;
 
-        if param.value().is_truthy(false) {
+        // Handlebars.js `#with` renders unless the value is empty, and
+        // its `isEmpty` excludes 0, unlike `#if` without `includeZero`.
+        if param.value().is_truthy(true) {
             let mut block = create_block(param);
 
             // inherit local variables (@key/@index/@first/@last) from the
@@ -224,6 +226,33 @@ mod test {
             "{{#with (lookup a \"b\")}}{{#with this}}{{c}}{{/with}}{{/with}}",
             &json!({"a": {"b": {"c": "d"}}}),
             "d",
+        );
+    }
+
+    #[test]
+    fn test_with_zero_and_empty_object() {
+        // Handlebars.js `#with` renders unless the value is empty, and
+        // `isEmpty` excludes 0 and empty objects.
+        let hb = Registry::new();
+        hb.assert_render_template(
+            "{{#with value}}{{this}}{{else}}empty{{/with}}",
+            &json!({"value": 0}),
+            "0",
+        );
+        hb.assert_render_template(
+            "{{#with value}}yes{{else}}empty{{/with}}",
+            &json!({"value": {}}),
+            "yes",
+        );
+        hb.assert_render_template(
+            "{{#with value}}yes{{else}}empty{{/with}}",
+            &json!({"value": []}),
+            "empty",
+        );
+        hb.assert_render_template(
+            "{{#with value}}yes{{else}}empty{{/with}}",
+            &json!({"value": ""}),
+            "empty",
         );
     }
 
