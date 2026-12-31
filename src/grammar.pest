@@ -142,7 +142,7 @@ path_sep = _{ "/" | "." }
 path_up = { ".." }
 path_key = _{ "[" ~  path_raw_id ~ "]" }
 path_root = { "@root" }
-path_current = _{ "this" ~ path_sep | "./" }
+path_current = { "this" ~ path_sep | "./" }
 // A lone `.` is the current context, like `this`.
 path_current_dot = _{ "." ~ !("." | "/" | "[" | symbol_char) }
 path_item = _{ path_id|path_key }

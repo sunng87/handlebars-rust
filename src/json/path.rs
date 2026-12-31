@@ -30,7 +30,10 @@ impl Path {
         if let Some((level, name)) = get_local_path_and_level(&segs) {
             // a bare `@root` parses as a local variable named `root`, but it
             // refers to the root context, like `@root/...` does
-            if level == 0 && segs.len() == 2 && name == "root" {
+            if level == 0
+                && name == "root"
+                && matches!(segs.as_slice(), [.., PathSeg::Ruled(Rule::path_local), _])
+            {
                 return Path::Relative((vec![PathSeg::Ruled(Rule::path_root)], raw.to_smolstr()));
             }
             Path::Local((level, name, raw.to_smolstr()))
@@ -94,6 +97,10 @@ impl Path {
 }
 
 fn get_local_path_and_level(paths: &[PathSeg]) -> Option<(usize, SmolStr)> {
+    let paths = match paths {
+        [PathSeg::Ruled(Rule::path_current), rest @ ..] => rest,
+        _ => paths,
+    };
     paths.first().and_then(|seg| {
         if seg == &PathSeg::Ruled(Rule::path_local) {
             let mut level = 0;
@@ -123,6 +130,9 @@ where
         }
 
         match n.as_rule() {
+            Rule::path_current => {
+                path_stack.push(PathSeg::Ruled(Rule::path_current));
+            }
             Rule::path_root => {
                 path_stack.push(PathSeg::Ruled(Rule::path_root));
             }
