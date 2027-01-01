@@ -42,9 +42,9 @@ fn parse_json_visitor<'a>(
     relative_path: &[PathSeg],
     block_contexts: &'a VecDeque<BlockContext<'_>>,
     always_for_absolute_path: bool,
-    mut allow_block_param: bool,
 ) -> ResolvedPath<'a> {
     let mut path_context_depth: usize = 0;
+    let mut allow_block_param = true;
     let mut with_block_param = None;
     let mut from_root = false;
 
@@ -64,9 +64,12 @@ fn parse_json_visitor<'a>(
                     from_root = true;
                     break;
                 }
-                // `./name` and `this.name` always refer to the context
+                // `./name`, `this.name` and `../name` always refer to the context
                 Rule::path_current => allow_block_param = false,
-                Rule::path_up => path_context_depth += 1,
+                Rule::path_up => {
+                    allow_block_param = false;
+                    path_context_depth += 1;
+                }
                 _ => break,
             },
         }
@@ -227,28 +230,8 @@ impl Context {
         block_contexts: &VecDeque<BlockContext<'_>>,
         recursive_lookup: bool,
     ) -> Result<ScopedJson<'rc>, RenderError> {
-        // `../name` refers to the parent context, a block param with the same
-        // name is only used when the context has no such value
-        if let Some(PathSeg::Ruled(Rule::path_up)) = relative_path.first() {
-            let value = self.navigate_path(relative_path, block_contexts, recursive_lookup, false);
-            if value.as_ref().is_ok_and(|v| !v.is_missing()) {
-                return value;
-            }
-        }
-
-        self.navigate_path(relative_path, block_contexts, recursive_lookup, true)
-    }
-
-    fn navigate_path<'rc>(
-        &'rc self,
-        relative_path: &[PathSeg],
-        block_contexts: &VecDeque<BlockContext<'_>>,
-        recursive_lookup: bool,
-        allow_block_param: bool,
-    ) -> Result<ScopedJson<'rc>, RenderError> {
         // always use absolute at the moment until we get base_value lifetime issue fixed
-        let resolved_visitor =
-            parse_json_visitor(relative_path, block_contexts, true, allow_block_param);
+        let resolved_visitor = parse_json_visitor(relative_path, block_contexts, true);
 
         match resolved_visitor {
             ResolvedPath::Missing => Ok(ScopedJson::Missing),
