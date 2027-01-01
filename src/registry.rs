@@ -14,7 +14,7 @@ use crate::decorators::{self, DecoratorDef};
 use crate::error::ScriptError;
 use crate::error::{RenderError, RenderErrorReason, TemplateError};
 use crate::helpers::{self, HelperDef};
-use crate::output::{Output, StringOutput, WriteOutput};
+use crate::output::{HtmlOutput, Output, StringOutput, WriteOutput};
 use crate::render::{RenderContext, Renderable};
 use crate::sources::{FileSource, Source};
 use crate::support::str::{self, StringWriter};
@@ -67,6 +67,7 @@ pub struct Registry<'reg> {
     decorators: HashMap<String, Arc<dyn DecoratorDef + Send + Sync + 'reg>>,
 
     escape_fn: EscapeFn,
+    contextual_escape: bool,
     strict_mode: bool,
     dev_mode: bool,
     recursive_lookup: bool,
@@ -155,6 +156,7 @@ impl<'reg> Registry<'reg> {
             helpers: HashMap::new(),
             decorators: HashMap::new(),
             escape_fn: Arc::new(html_escape),
+            contextual_escape: false,
             strict_mode: false,
             dev_mode: false,
             recursive_lookup: false,
@@ -613,6 +615,48 @@ impl<'reg> Registry<'reg> {
         self.escape_fn.as_ref()
     }
 
+    /// Enable or disable contextual escaping, which is disabled by default.
+    ///
+    /// An *escape fn* does not know where a value is written. `html_escape` is right for the text of an
+    /// element and for most quoted attributes, but it does not make a value safe in a script, a style, a
+    /// URL or an event handler.
+    ///
+    /// With contextual escaping, the registry reads the HTML that a template writes, and escapes each
+    /// `{{expression}}` for its position. The *escape fn* is not used.
+    ///
+    /// ```
+    /// use handlebars::Handlebars;
+    /// use serde_json::json;
+    ///
+    /// let mut handlebars = Handlebars::new();
+    /// handlebars.set_contextual_escape(true);
+    ///
+    /// let template = r#"<a href="{{url}}" title="{{name}}">{{name}}</a><script>let name = {{name}};</script>"#;
+    /// let data = json!({"url": "javascript:alert(1)", "name": "</script>"});
+    /// assert_eq!(
+    ///     handlebars.render_template(template, &data).unwrap(),
+    ///     r#"<a href="about:invalid#handlebars-blocked" title="&lt;/script&gt;">&lt;/script&gt;</a><script>let name = "\u003c/script\u003e";</script>"#
+    /// );
+    /// ```
+    ///
+    /// * In a script, a value is written as JSON, with quotes if it is a string. In a string, a template
+    ///   literal or a regular expression, it becomes a part of it.
+    /// * A URL can be relative, or have the scheme `http`, `https`, `mailto`, `tel` or `ftp`. It can
+    ///   still lead to another site, so a value is not a safe `src` of a script.
+    /// * In a style, a value can be a name, a number or a color, and a part of a string or a URL.
+    /// * `handlebars-blocked` replaces a value that can't be made safe, such as an attribute with its
+    ///   name in one value.
+    ///
+    /// `{{{expression}}}` and the text that a helper writes to `Output` are not escaped, as always.
+    pub fn set_contextual_escape(&mut self, enabled: bool) {
+        self.contextual_escape = enabled;
+    }
+
+    /// Return whether contextual escaping is enabled
+    pub fn contextual_escape(&self) -> bool {
+        self.contextual_escape
+    }
+
     /// Return `true` if a template is registered for the given name
     pub fn has_template(&self, name: &str) -> bool {
         self.get_template(name).is_some()
@@ -739,6 +783,14 @@ impl<'reg> Registry<'reg> {
         ctx: &Context,
         output: &mut impl Output,
     ) -> Result<(), RenderError> {
+        let mut html_output;
+        let output: &mut dyn Output = if self.contextual_escape {
+            html_output = HtmlOutput::new(output);
+            &mut html_output
+        } else {
+            output
+        };
+
         if !self.dev_mode {
             let mut render_context = RenderContext::new(template.name.as_ref());
             render_context.set_recursive_lookup(self.recursive_lookup);

@@ -252,6 +252,8 @@
 //!
 //! As per the handlebars spec, output using `{{expression}}` is escaped by default (to be precise, the characters ``&"<>'`=`` are replaced by their respective html / xml entities). However, since the use cases of a rust template engine are probably a bit more diverse than those of a JavaScript one, this implementation allows the user to supply a custom escape function to be used instead. For more information see the `EscapeFn` type and `Handlebars::register_escape_fn()` method. In particular, `no_escape()` can be used as the escape function if no escaping at all should be performed.
 //!
+//! An escape function treats all values in the same way, wherever they are in the document. For HTML with values in scripts, styles, URLs or event handlers, enable contextual escaping with `Handlebars::set_contextual_escape()`.
+//!
 //! ### Custom Helper
 //!
 //! Handlebars is nothing without helpers. You can also create your own helpers with rust. Helpers in handlebars-rust are custom struct implements the `HelperDef` trait, concretely, the `call` function. For your convenience, most of stateless helpers can be implemented as bare functions.
@@ -436,6 +438,7 @@ pub use self::serde_json::Value as JsonValue;
 mod macros;
 mod block;
 mod context;
+mod contextual;
 mod decorators;
 mod error;
 mod grammar;

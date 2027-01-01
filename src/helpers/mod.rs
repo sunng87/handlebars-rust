@@ -126,7 +126,7 @@ pub trait HelperDef {
                     Err(RenderError::strict_error(None))
                 } else {
                     // auto escape according to settings
-                    let output = do_escape(r, rc, result.render());
+                    let output = do_escape(r, rc, result.as_json(), out)?;
 
                     indent_aware_write(&output, rc, out)?;
 
