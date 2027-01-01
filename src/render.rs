@@ -13,7 +13,6 @@ use crate::helpers::HelperDef;
 use crate::json::path::Path;
 use crate::json::value::{JsonRender, PathAndJson, ScopedJson};
 use crate::output::{Output, StringOutput};
-use crate::partial::RenderedBlock;
 use crate::registry::Registry;
 use crate::support;
 use crate::support::str::newline_matcher;
@@ -44,11 +43,8 @@ pub struct RenderContext<'reg: 'rc, 'rc> {
     // copy-on-write context
     modified_context: Option<Rc<Context>>,
 
-    // when rendering partials, store rendered string into partial_block_stack
-    // for `@partial-block` referencing. If it's a `{{> partial}}`, push `None`
-    // to stack and report error when child partial try to referencing
-    // `@partial-block`.
-    partial_block_stack: VecDeque<Option<RenderedBlock>>,
+    // Borrow the caller's template until the layout yields to it.
+    partial_block_stack: VecDeque<Option<partial::PartialBlock<'rc>>>,
     local_helpers: BTreeMap<String, Rc<dyn HelperDef + Send + Sync + 'rc>>,
     /// current template name
     current_template: Option<&'rc String>,
@@ -77,7 +73,6 @@ pub struct RenderContext<'reg: 'rc, 'rc> {
     // starts there.
     pub(crate) html_state: HtmlState,
     // Set when contextual escaping has escaped a value
-    pub(crate) has_escaped_values: bool,
 }
 
 impl<'reg: 'rc, 'rc> RenderContext<'reg, 'rc> {
@@ -102,7 +97,6 @@ impl<'reg: 'rc, 'rc> RenderContext<'reg, 'rc> {
             dev_mode_templates: None,
             recursive_lookup: false,
             html_state: HtmlState::default(),
-            has_escaped_values: false,
         }
     }
 
@@ -186,7 +180,7 @@ impl<'reg: 'rc, 'rc> RenderContext<'reg, 'rc> {
     /// Get registered partial in this render context
     pub fn get_partial(&self, name: &str) -> Option<&'rc Template> {
         // resolve partial from block
-        for block in &self.blocks {
+        for block in BlockContext::lexical_blocks(&self.blocks) {
             if let Some(partial) = block.get_local_partial(name) {
                 return Some(partial);
             }
@@ -195,16 +189,31 @@ impl<'reg: 'rc, 'rc> RenderContext<'reg, 'rc> {
         None
     }
 
-    pub(crate) fn push_partial_block(&mut self, partial_block: Option<RenderedBlock>) {
-        self.partial_block_stack.push_front(partial_block);
+    pub(crate) fn push_partial_block(&mut self, block: Option<partial::PartialBlock<'rc>>) {
+        self.partial_block_stack.push_front(block);
     }
 
-    pub(crate) fn pop_partial_block(&mut self) {
-        self.partial_block_stack.pop_front();
+    pub(crate) fn pop_partial_block(&mut self) -> Option<partial::PartialBlock<'rc>> {
+        self.partial_block_stack.pop_front().flatten()
     }
 
-    pub(crate) fn peek_partial_block(&self) -> Option<&Option<RenderedBlock>> {
-        self.partial_block_stack.front()
+    pub(crate) fn partial_block(&self) -> Option<&partial::PartialBlock<'rc>> {
+        self.partial_block_stack.front().and_then(Option::as_ref)
+    }
+
+    pub(crate) fn block_depth(&self) -> usize {
+        self.blocks.len()
+    }
+
+    pub(crate) fn same_context(&self, block: &BlockContext<'_>, index: usize) -> bool {
+        block.base_value().is_none()
+            && self.blocks.get(index).is_some_and(|caller| {
+                caller.base_value().is_none() && caller.base_path() == block.base_path()
+            })
+    }
+
+    pub(crate) fn restore_block_depth(&mut self, depth: usize) {
+        self.blocks.drain(..self.blocks.len().saturating_sub(depth));
     }
 
     pub(crate) fn set_indent_string(&mut self, indent: Option<Cow<'rc, str>>) {
@@ -726,10 +735,26 @@ impl Renderable for Template {
         rc: &mut RenderContext<'reg, 'rc>,
         out: &mut dyn Output,
     ) -> Result<(), RenderError> {
+        self.render_elements(registry, ctx, rc, out, false)
+    }
+}
+
+impl Template {
+    pub(crate) fn render_elements<'reg: 'rc, 'rc>(
+        &'rc self,
+        registry: &'reg Registry<'reg>,
+        ctx: &'rc Context,
+        rc: &mut RenderContext<'reg, 'rc>,
+        out: &mut dyn Output,
+        decorators_evaluated: bool,
+    ) -> Result<(), RenderError> {
         rc.set_current_template_name(self.name.as_ref());
         let iter = self.elements.iter();
 
         for (idx, t) in iter.enumerate() {
+            if decorators_evaluated && matches!(t, DecoratorExpression(_) | DecoratorBlock(_)) {
+                continue;
+            }
             t.render(registry, ctx, rc, out).map_err(|mut e| {
                 // add line/col number if the template has mapping data
                 if e.line_no.is_none()
@@ -852,7 +877,6 @@ pub(crate) fn do_escape<'a>(
     out: &mut dyn Output,
 ) -> Result<Cow<'a, str>, RenderError> {
     if r.contextual_escape() && !rc.is_disable_escape() {
-        rc.has_escaped_values = true;
         let state = out
             .html_state(&rc.html_state)
             .ok_or_else(|| RenderErrorReason::UnknownHtmlPosition("this output"))?;

@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
 use serde_json::value::Value as Json;
 use smol_str::SmolStr;
@@ -56,6 +56,17 @@ impl<'reg> BlockParams<'reg> {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) enum BlockScope {
+    #[default]
+    Normal,
+    Partial,
+    Body {
+        layout_depth: usize,
+        inherits_context: bool,
+    },
+}
+
 /// A data structure holds contextual data for current block scope.
 #[derive(Debug, Clone, Default)]
 pub struct BlockContext<'rc> {
@@ -66,8 +77,9 @@ pub struct BlockContext<'rc> {
     base_value: Option<Json>,
     /// current block context variables
     block_params: BlockParams<'rc>,
+    pub(crate) scope: BlockScope,
     /// partials available in this block
-    block_partials: BTreeMap<String, &'rc Template>,
+    pub(crate) block_partials: BTreeMap<String, &'rc Template>,
     /// local variables in current context
     local_variables: LocalVars,
     /// whether block params of outer blocks are hidden from this block,
@@ -77,6 +89,20 @@ pub struct BlockContext<'rc> {
 }
 
 impl<'rc> BlockContext<'rc> {
+    // A layout may yield inside helpers. The body sees the data at the
+    // yield and its caller's lexical scopes, not intermediate layout scopes.
+    pub(crate) fn lexical_blocks(blocks: &VecDeque<Self>) -> impl Iterator<Item = &Self> {
+        let mut index = 0;
+        std::iter::from_fn(move || {
+            let block = blocks.get(index)?;
+            index += 1;
+            if let BlockScope::Body { layout_depth, .. } = block.scope {
+                index += layout_depth;
+            }
+            Some(block)
+        })
+    }
+
     /// create a new `BlockContext` with default data
     pub fn new() -> BlockContext<'rc> {
         BlockContext::default()

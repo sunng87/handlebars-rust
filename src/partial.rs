@@ -1,25 +1,24 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use serde_json::Value as Json;
 
-use crate::block::BlockContext;
+use crate::block::{BlockContext, BlockScope};
 use crate::context::{Context, merge_json};
-use crate::contextual::HtmlState;
 use crate::error::RenderError;
 use crate::output::Output;
 use crate::registry::Registry;
-use crate::render::{Decorator, RenderContext, Renderable};
+use crate::render::{Decorator, Evaluable, RenderContext, Renderable};
 use crate::template::Template;
-use crate::{Path, RenderErrorReason, StringOutput};
+use crate::{Path, RenderErrorReason};
 
 pub(crate) const PARTIAL_BLOCK: &str = "@partial-block";
 
-/// The block of a partial. It is rendered before the partial, which writes it with `@partial-block`.
-#[derive(Clone, Debug)]
-pub(crate) struct RenderedBlock {
-    content: String,
-    /// Contextual escaping has escaped values in the block for the text of an element
-    has_escaped_values: bool,
+#[derive(Debug, Clone)]
+pub(crate) struct PartialBlock<'rc> {
+    template: &'rc Template,
+    depth: usize,
+    inherit: bool,
+    declarations: BTreeMap<String, &'rc Template>,
 }
 
 fn find_partial<'reg: 'rc, 'rc>(
@@ -58,21 +57,9 @@ pub fn expand_partial<'reg: 'rc, 'rc>(
         return Err(RenderErrorReason::CannotIncludeSelf.into());
     }
 
-    // check if referencing partial_block
-    if tname == PARTIAL_BLOCK {
-        if let Some(Some(block)) = rc.peek_partial_block() {
-            if block.has_escaped_values {
-                let is_accepted = out
-                    .html_state(&rc.html_state)
-                    .is_some_and(HtmlState::accepts_escaped_html);
-                if !is_accepted {
-                    return Err(RenderErrorReason::UnknownHtmlPosition(PARTIAL_BLOCK).into());
-                }
-            }
-            out.write(&block.content)?;
-            rc.has_escaped_values |= block.has_escaped_values;
-            Ok(())
-        } else if let Some(fallback) = d.template() {
+    let yielded = rc.partial_block().filter(|_| tname == PARTIAL_BLOCK);
+    if tname == PARTIAL_BLOCK && yielded.is_none() {
+        if let Some(fallback) = d.template() {
             // no partial_block for this scope, render fallback from block syntax
             let result = fallback.render(r, ctx, rc, out);
             rc.set_current_template_name(current_template_before);
@@ -83,8 +70,10 @@ pub fn expand_partial<'reg: 'rc, 'rc>(
             Err(RenderErrorReason::PartialBlockNotFound.into())
         }
     } else {
-        // normal partial
-        let original_partial = find_partial(rc, r, tname)?;
+        let original_partial = match yielded {
+            Some(body) => Some(body.template),
+            None => find_partial(rc, r, tname)?,
+        };
 
         let partial = if let Some(partial) = original_partial {
             partial
@@ -102,10 +91,13 @@ pub fn expand_partial<'reg: 'rc, 'rc>(
             .collect::<HashMap<&str, &Json>>();
 
         let mut partial_include_block = BlockContext::new();
-        // overwrite parent block's params
-        for (name, value) in &hash_ctx {
-            partial_include_block
-                .set_block_param(name, crate::BlockParamHolder::Value((*value).clone()));
+        // A yielded block reads hash values from its merged data. Treating
+        // them as block parameters would also shadow explicit ../ paths.
+        if yielded.is_none() && original_partial.is_some() {
+            for (name, value) in &hash_ctx {
+                partial_include_block
+                    .set_block_param(name, crate::BlockParamHolder::Value((*value).clone()));
+            }
         }
 
         // inherit local variables (@key/@index/@first/@last) from the
@@ -120,8 +112,22 @@ pub fn expand_partial<'reg: 'rc, 'rc>(
                 .clone_from(parent.local_variables());
         }
 
+        let inherit = hash_ctx.is_empty()
+            && d.param(0).is_none_or(|param| {
+                if let Some(path) = param.context_path() {
+                    rc.block().is_some_and(|parent| {
+                        parent.base_value().is_none() && path == parent.base_path()
+                    })
+                } else {
+                    param.relative_path().is_some_and(|path| path == "this")
+                }
+            });
+
         // evaluate context for partial
-        if d.param(0).is_none() && hash_ctx.is_empty() && rc.context().is_none() {
+        if inherit
+            && (d.param(0).is_none() || d.template().is_some() || yielded.is_some())
+            && rc.context().is_none()
+        {
             // same context as the caller: point at it instead of copying it
             if let Some(parent) = rc.block() {
                 *partial_include_block.base_path_mut() = parent.base_path().clone();
@@ -158,61 +164,68 @@ pub fn expand_partial<'reg: 'rc, 'rc>(
             };
             partial_include_block.set_base_value(merged_context);
         }
-        // Push partial's context block (doesn't clear parent blocks)
-        // This allows inline partials from parent blocks to remain accessible
+
+        let depth = rc.block_depth();
+        partial_include_block.scope = if let Some(body) = yielded {
+            let layout_depth = depth.saturating_sub(body.depth);
+            partial_include_block
+                .block_partials
+                .clone_from(&body.declarations);
+            BlockScope::Body {
+                layout_depth,
+                inherits_context: (layout_depth == 1 && inherit && body.inherit)
+                    || rc.same_context(&partial_include_block, layout_depth),
+            }
+        } else if original_partial.is_some() {
+            BlockScope::Partial
+        } else {
+            BlockScope::Body {
+                layout_depth: 0,
+                inherits_context: inherit,
+            }
+        };
         rc.push_block(partial_include_block);
 
-        // check if this inclusion has a block, make sure we are not rendering
-        // the template itself
-        if original_partial.is_some() {
-            if let Some(current_parital_block) = d.template() {
-                let mut tmp_out = StringOutput::new();
-                let html_state_before = std::mem::take(&mut rc.html_state);
-                let had_escaped_values = std::mem::take(&mut rc.has_escaped_values);
-                // render will also eval the block, so any inline directives will be
-                // evaluated
-                current_parital_block.render(r, ctx, rc, &mut tmp_out)?;
-                rc.html_state = html_state_before;
-                let has_escaped_values =
-                    std::mem::replace(&mut rc.has_escaped_values, had_escaped_values);
-                rc.push_partial_block(Some(RenderedBlock {
-                    content: tmp_out.into_string()?,
-                    has_escaped_values,
-                }));
-            } else {
-                rc.push_partial_block(None);
-            }
-        } else {
-            rc.push_partial_block(None);
-        }
-
         // A partial must not see the block params of its caller, only its
-        // own hash, as in Handlebars.js. The partial block content rendered
-        // above and the fallback template of a missing partial belong to the
-        // caller, so they keep seeing them.
-        if original_partial.is_some()
+        // own hash, as in Handlebars.js. A yielded body does see them, and
+        // the fallback template of a missing partial belongs to the caller.
+        if tname != PARTIAL_BLOCK
+            && original_partial.is_some()
             && let Some(block) = rc.block_mut()
         {
             block.set_block_params_boundary(true);
         }
-
-        // indent
         rc.set_indent_string(d.indent().cloned());
 
-        let result = partial.render(r, ctx, rc, out);
-
-        // cleanup
-        let trailing_newline = rc.get_trailine_newline();
-
-        // remove current partial_block
-        rc.pop_partial_block();
-
-        // Remove partial's context block
-        rc.pop_block();
-        rc.set_trailing_newline(trailing_newline);
+        let result = if tname == PARTIAL_BLOCK {
+            // A nested yield inside the caller's body refers to the outer block.
+            let body = rc.pop_partial_block();
+            let result = partial.render_elements(r, ctx, rc, out, true);
+            rc.push_partial_block(body);
+            result
+        } else {
+            let body = d.template().filter(|_| original_partial.is_some());
+            // Register the caller's inline partials before the layout runs.
+            let evaluated = body.map_or(Ok(()), |t| t.eval(r, ctx, rc));
+            evaluated.and_then(|()| {
+                let captured = body.map(|template| PartialBlock {
+                    template,
+                    depth,
+                    inherit,
+                    declarations: rc
+                        .block()
+                        .map(|b| b.block_partials.clone())
+                        .unwrap_or_default(),
+                });
+                rc.push_partial_block(captured);
+                let result = partial.render(r, ctx, rc, out);
+                rc.pop_partial_block();
+                result
+            })
+        };
+        rc.restore_block_depth(depth);
         rc.set_current_template_name(current_template_before);
         rc.set_indent_string(indent_before);
-
         result
     }
 }
