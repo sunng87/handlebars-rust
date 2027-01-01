@@ -73,8 +73,9 @@ html_expression_triple_bracket = _{ "{{" ~ leading_tilde_to_omit_whitespace? ~ "
                                               ((identifier ~ (hash|helper_parameter)+) | expression_name ) ~
                                               "}" ~ trailing_tilde_to_omit_whitespace? ~ "}}" }
 
-amp_expression = _{ "{{" ~ leading_tilde_to_omit_whitespace? ~ "&" ~ expression_name ~
-                       trailing_tilde_to_omit_whitespace? ~ "}}" }
+amp_expression = _{ "{{" ~ leading_tilde_to_omit_whitespace? ~ "&" ~
+                   ((identifier ~ (hash|helper_parameter)+) | expression_name ) ~
+                   trailing_tilde_to_omit_whitespace? ~ "}}" }
 html_expression = { (html_expression_triple_bracket_legacy | html_expression_triple_bracket)
                    | amp_expression }
 

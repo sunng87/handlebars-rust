@@ -87,6 +87,11 @@ fn test_triple_bracket_expression_471() {
         &json!({"h": "some\npath"}),
         "some<br/>path",
     );
+    hbs.assert_render_template(
+        "{{& replace h}}",
+        &json!({"h": "some\npath"}),
+        "some<br/>path",
+    );
 }
 
 #[test]
