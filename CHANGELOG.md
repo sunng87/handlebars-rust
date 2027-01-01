@@ -1,5 +1,94 @@
 # Change Log
 
+## [Unreleased] - ReleaseDate
+
+* [Added] Contextual escaping for HTML, opt-in with
+  `Handlebars::set_contextual_escape(true)`. Every `{{value}}` is escaped for
+  its position in the document: text and attributes as before; URLs (`href`,
+  `src`, `srcset`, `url()`) are percent-encoded and limited to relative, `http`,
+  `https`, `mailto`, `tel` and `ftp`; values in `<script>` and event handlers
+  are emitted as JSON; CSS values are validated; tag and attribute names are
+  restricted. A value that cannot be made safe becomes `handlebars-blocked`.
+  `{{{…}}}` and text that helpers write to `Output` are not escaped. It is off
+  by default; enabling it roughly doubles the render time of HTML-heavy
+  templates because the whole output is tokenized. [#839]
+* [Changed] The minimum supported Rust version is now 1.89. ([#802], [#737])
+* [Changed] Template strings use `smol_str::SmolStr` instead of `String`:
+  `PathSeg::Named`, `Path::Relative` and `Path::Local`,
+  `TemplateElement::RawString`, `Parameter::Name`, `HelperTemplate::hash`,
+  `DecoratorTemplate::indent`, `PathAndJson::new` and `relative_path`,
+  `BlockContext::context_path` and `Helper::hash`. [#737]
+* [Changed] Dependencies: `pest` 2.5.5 [#800]; `walkdir` 3.1.1 for the
+  `dir_source` feature [#825]; `gloo-utils` 0.3 for the wasm crate [#804].
+* [Changed] `lookup` coerces index types like handlebars.js: a canonical
+  integer string (`"1"`, `@key`) indexes an array, and a number is looked up
+  by its string form on an object. `"01"`, `"+1"`, `"-1"` and `"1.5"` still
+  miss. [#813]
+* [Changed] `len` counts the characters (Unicode scalar values) of a string
+  instead of UTF-8 bytes. [#832]
+* [Changed] Truthiness follows handlebars.js: an empty object is truthy,
+  `{{#with 0}}` renders, and very small non-zero numbers are truthy. This
+  affects `#if`, `#unless`, `#with`, `not`, `and` and `or`. ([#833], [#838])
+* [Changed] `{{@key}}` is the index when `each` iterates an array, as in
+  handlebars.js. It used to be empty. [#834]
+* [Changed] A `../` path that walks up more levels than there are block
+  contexts is now missing: it renders empty, or fails in strict mode. It used
+  to be resolved against the innermost block, a scope the template had walked
+  past. [#820]
+* [Changed] Parent paths inside a partial block (`{{#> layout}}`) are resolved
+  from the caller, and the block is rendered where the layout yields to it,
+  in the context of each invocation. Helpers in the block only run when it is
+  yielded to. A corrected path that reaches an array now raises the usual
+  `InvalidJsonIndex` error. [#840]
+* [Changed] A partial cannot see the block params of its caller, only its own
+  hash arguments, as in handlebars.js. [#828]
+* [Changed] Block params no longer shadow `this.name`, `./name` and
+  `../name`: these always refer to the context. In strict mode, `this.name`
+  is an error when the context has no `name`. [#842]
+* [Changed] Square-bracketed helper identifiers call the helper by name:
+  `{{[my helper] arg}}`, `{{#[my block]}}…{{/[my block]}}` and
+  `{{helper [my key]=1}}`. A helper registered under a bracketed name
+  (`[name]`) is no longer found by `{{[name]}}`, and `Parameter::as_name`
+  returns the name without brackets. [#823]
+* [Changed] Partial names can be quoted: `{{> "user card"}}` and
+  `{{#> 'layout'}}…{{/'layout'}}`. A partial registered under a quoted name
+  such as `'x'` is no longer found by `{{> 'x'}}`. [#844]
+* [Changed] Backslashes are kept inside raw blocks, as in handlebars.js:
+  `{{{{raw}}}}\{{x}}{{{{/raw}}}}` renders `\{{x}}`. Only `\{{{{` remains an
+  escape there. [#837]
+* [Changed] Only a standalone partial tag detects the indentation of its
+  line; an inline partial after text no longer indents the lines of its
+  content. [#822]
+* [Changed] The playground is a workspace member [#801] and its npm
+  dependencies were bumped for security advisories ([#784] to [#818],
+  dependabot).
+* [Changed] Documentation: corrected the list of escaped characters and the
+  `log` level note [#831]; added Auric to the related projects [#787].
+* [Changed] Performance: `escape_html` scans bytes into a pre-sized buffer
+  and string values are escaped straight from the context instead of being
+  copied first [#814]; plain text is scanned with a single skip instead of
+  per character [#809]; template compilation no longer takes quadratic time
+  to look up line and column numbers [#800]; the context is not cloned for
+  partials without parameters or hash [#795]; the parameter path is borrowed
+  instead of copied [#830].
+* [Fixed] Templates that are valid in handlebars.js now parse: `{{.}}` as
+  the current context [#829]; quoted literal references such as
+  `{{"foo bar"}}` [#815]; a raw block nested in raw block content [#827];
+  a bare `{{@root}}` [#819]; helper arguments in `{{&helper arg}}` [#843].
+* [Fixed] The text after an expression that follows a standalone tag ending
+  in `~}}` kept its leading whitespace and first newline. [#826]
+* [Fixed] The caret in the segment of a template error points at the reported
+  column. It was one column to the right. [#835]
+* [Fixed] `eq` and `ne` compare numbers by value, so `{{eq 2.0 2}}` is true
+  like `gte` and `lte`. [#789]
+* [Fixed] Whitespace control on comments: `{{~! comment ~}}` and
+  `{{~!-- comment --~}}`. [#793]
+* [Fixed] Leading whitespace of raw block content [#807]; the indent of a
+  nested partial at the start of a line [#794]; a tag before trailing
+  whitespace at the end of a template is standalone [#806];
+  `register_templates_directory` no longer tries to read directories as
+  templates [#811].
+
 ## [6.4.4] - 2026-08-12
 
 * [Changed] We have to revert `preserve_json_order` as a default feature. Users
