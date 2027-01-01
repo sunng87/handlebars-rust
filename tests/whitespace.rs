@@ -394,3 +394,26 @@ fn test_comment_whitespace_control() {
     );
     hbs.assert_render_template("{{foo~}}{{! comment }}  b", &data, "bar  b");
 }
+
+// A standalone tag with a trailing `~` swallows the rest of its line, so the
+// "trim the next line" flag must not carry past the next expression and eat
+// the text that follows it.
+#[test]
+fn test_standalone_tag_with_trailing_tilde_before_expression() {
+    let hbs = Handlebars::new();
+    hbs.assert_render_template(
+        "{{#each a~}}\n{{this}} - x\n{{/each}}",
+        &json!({"a": [1, 2]}),
+        "1 - x\n2 - x\n",
+    );
+    hbs.assert_render_template(
+        "{{#if t~}}\n{{name}}\nnext\n{{/if}}",
+        &json!({"t": true, "name": "A"}),
+        "A\nnext\n",
+    );
+    hbs.assert_render_template(
+        "{{#if t}}\n{{/if~}}\n{{{name}}} b",
+        &json!({"t": true, "name": "A"}),
+        "A b",
+    );
+}
