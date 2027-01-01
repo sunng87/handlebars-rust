@@ -68,6 +68,7 @@ pub struct PathAndJson<'rc> {
 }
 
 impl<'rc> PathAndJson<'rc> {
+    #[inline]
     pub fn new(relative_path: Option<SmolStr>, value: ScopedJson<'rc>) -> PathAndJson<'rc> {
         PathAndJson {
             relative_path: relative_path.map(Cow::Owned),
@@ -76,6 +77,7 @@ impl<'rc> PathAndJson<'rc> {
     }
 
     /// Like `new`, but borrows the relative path instead of owning a copy.
+    #[inline]
     pub(crate) fn with_borrowed_path(
         relative_path: &'rc SmolStr,
         value: ScopedJson<'rc>,
