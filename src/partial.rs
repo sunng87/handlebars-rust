@@ -91,14 +91,6 @@ pub fn expand_partial<'reg: 'rc, 'rc>(
             .collect::<HashMap<&str, &Json>>();
 
         let mut partial_include_block = BlockContext::new();
-        // A yielded block reads hash values from its merged data. Treating
-        // them as block parameters would also shadow explicit ../ paths.
-        if yielded.is_none() && original_partial.is_some() {
-            for (name, value) in &hash_ctx {
-                partial_include_block
-                    .set_block_param(name, crate::BlockParamHolder::Value((*value).clone()));
-            }
-        }
 
         // inherit local variables (@key/@index/@first/@last) from the
         // enclosing block so they remain accessible inside the partial.
@@ -1156,6 +1148,34 @@ outer third line",
             ),
             &data,
             "[lit||T][[object]|o|T][[object]|a|T][[object]|b|T]",
+        );
+    }
+
+    #[test]
+    fn test_partial_hash_does_not_shadow_inner_context() {
+        let mut hb = Registry::new();
+        hb.register_partial("list", "{{name}}:{{#each items}} {{name}}{{/each}}")
+            .unwrap();
+        hb.register_partial("card", "{{name}}:{{#with owner}} {{name}}{{/with}}")
+            .unwrap();
+        hb.register_partial("up", "{{#each items}}{{name}}/{{../name}} {{/each}}")
+            .unwrap();
+        let data = json!({
+            "items": [{"name": "apple"}, {"name": "pear"}, {}],
+            "owner": {"name": "Ann"},
+            "box": {"items": [{"name": "fig"}]},
+        });
+
+        // the hash is part of the partial's own context, blocks inside the
+        // partial see their own values
+        hb.assert_render_template("{{> list name=\"Fruits\"}}", &data, "Fruits: apple pear ");
+        hb.assert_render_template("{{> list box name=\"Fruits\"}}", &data, "Fruits: fig");
+        hb.assert_render_template("{{> card name=\"Card\"}}", &data, "Card: Ann");
+        hb.assert_render_template("{{> up name=\"F\"}}", &data, "apple/F pear/F /F ");
+        hb.assert_render_template(
+            "{{#*inline \"p\"}}{{name}}:{{#each items}} {{name}}{{/each}}{{/inline}}{{> p name=\"In\"}}",
+            &data,
+            "In: apple pear ",
         );
     }
 }
