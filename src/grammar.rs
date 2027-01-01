@@ -279,6 +279,8 @@ mod test {
         let s = [
             "{{{{if hello}}}}good {{hello}}{{{{/if}}}}",
             "{{{{if hello}}}}{{#if nice}}{{/if}}{{{{/if}}}}",
+            "{{{{if hello}}}} {{{{b}}}} {{{{/b}}}} {{{{/if}}}}",
+            "{{{{if hello}}}}{{{{if}}}}{{{{b}}}}{{{{/b}}}}{{{{/if}}}}{{{{/if}}}}",
         ];
         for i in &s {
             assert_rule!(Rule::raw_block, i);
