@@ -85,6 +85,7 @@ mod test {
             "[$id]",
             "$id",
             "this.[null]",
+            ".",
         ];
         for i in &s {
             assert_rule!(Rule::reference, i);
@@ -317,6 +318,7 @@ mod test {
             "[foo]",
             "@root/a/b",
             "nullable",
+            ".",
         ];
         for i in &s {
             assert_rule_match!(Rule::path, i);
