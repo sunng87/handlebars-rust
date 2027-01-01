@@ -1045,9 +1045,9 @@ impl Template {
 
                                 let mut d = decorator_stack.pop_front().unwrap();
                                 let close_tag_name = exp.name.as_name();
-                                let empty_close_tag = close_tag_name
-                                    .map(|name| name.is_empty())
-                                    .unwrap_or_default();
+                                // Only {{/}} omits the name. A quoted empty string is a path.
+                                let empty_close_tag =
+                                    matches!(&exp.name, Parameter::Name(name) if name.is_empty());
                                 if empty_close_tag || d.name.as_name() == close_tag_name {
                                     let prev_t = template_stack.pop_front().unwrap();
                                     d.template = Some(prev_t);
