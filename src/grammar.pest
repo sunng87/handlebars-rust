@@ -45,7 +45,7 @@ path_char = _{ "/" }
 
 identifier = @{ symbol_char+ | ("[" ~ (!"]" ~ ANY)* ~ "]") }
 opt_identifier = { identifier? }
-partial_identifier = @{ partial_symbol_char+ | ("[" ~ ANY+ ~ "]") | ("'" ~ (!"'" ~ ("\\'" | ANY))+ ~ "'") }
+partial_identifier = @{ partial_symbol_char+ | ("[" ~ ANY+ ~ "]") }
 opt_partial_identifier = { partial_identifier? }
 reference = ${ path_inline }
 
@@ -56,7 +56,7 @@ helper_parameter = { !(keywords ~ !symbol_char) ~ (literal | reference | subexpr
 hash = { identifier ~ "=" ~ helper_parameter }
 block_param = { "as" ~ "|" ~ identifier ~ identifier? ~ "|"}
 exp_line = _{ identifier ~ (hash|helper_parameter)* ~ block_param?}
-partial_exp_line = _{ ((partial_identifier|name) ~ (hash|helper_parameter)*) }
+partial_exp_line = _{ ((partial_identifier|expression_name) ~ (hash|helper_parameter)*) }
 
 subexpression = { "(" ~ ((identifier ~ (hash|helper_parameter)+) | reference)  ~ ")" }
 
@@ -104,7 +104,7 @@ decorator_block = _{ decorator_block_start ~ template ~
 
 partial_block_start = { "{{" ~ leading_tilde_to_omit_whitespace? ~ "#" ~ ">"
                         ~ partial_exp_line ~ trailing_tilde_to_omit_whitespace? ~ "}}" }
-partial_block_end = { "{{" ~ leading_tilde_to_omit_whitespace? ~ "/" ~ opt_partial_identifier ~
+partial_block_end = { "{{" ~ leading_tilde_to_omit_whitespace? ~ "/" ~ (string_literal | opt_partial_identifier) ~
                       trailing_tilde_to_omit_whitespace? ~ "}}" }
 partial_block = _{ partial_block_start ~ template ~ partial_block_end }
 
