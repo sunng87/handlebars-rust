@@ -5,7 +5,7 @@ use serde_json::Map;
 use serde_json::value::{Value as Json, to_value};
 use smol_str::SmolStr;
 
-use crate::block::{BlockContext, BlockParamHolder};
+use crate::block::{BlockContext, BlockParamHolder, BlockScope};
 use crate::error::{RenderError, RenderErrorReason};
 use crate::grammar::Rule;
 use crate::json::path::{PathSeg, merge_json_path};
@@ -84,22 +84,37 @@ fn parse_json_visitor<'a>(
         }
         None => {
             if path_context_depth > 0 {
-                if path_context_depth >= block_contexts.len() {
-                    // walking up more levels than there are block contexts
-                    // cannot resolve to anything; previously this fell back
-                    // to the innermost block context, silently resolving the
-                    // path against data it was not meant to see
-                    return ResolvedPath::Missing;
-                }
-                let blk = block_contexts.get(path_context_depth);
+                // A partial block can share its caller's context. Its parent
+                // paths stop at the enclosing template, even in nested layouts.
+                let mut in_body = false;
+                let mut ancestors = BlockContext::lexical_blocks(block_contexts);
+                let blk = loop {
+                    let Some(blk) = ancestors.next() else {
+                        return ResolvedPath::Missing;
+                    };
+                    if let BlockScope::Body {
+                        inherits_context, ..
+                    } = blk.scope
+                    {
+                        in_body = true;
+                        if inherits_context {
+                            continue;
+                        }
+                    }
+                    if path_context_depth == 0 {
+                        break blk;
+                    }
+                    if in_body && matches!(blk.scope, BlockScope::Partial) {
+                        return ResolvedPath::Missing;
+                    }
+                    path_context_depth -= 1;
+                };
 
-                if let Some(base_value) = blk.and_then(|blk| blk.base_value()) {
+                if let Some(base_value) = blk.base_value() {
                     merge_json_path(&mut path_stack, relative_path);
                     ResolvedPath::LocalValue(path_stack, base_value)
                 } else {
-                    if let Some(base_path) = blk.map(BlockContext::base_path) {
-                        extend(&mut path_stack, base_path);
-                    }
+                    extend(&mut path_stack, blk.base_path());
                     merge_json_path(&mut path_stack, relative_path);
                     ResolvedPath::AbsolutePath(path_stack)
                 }
@@ -142,7 +157,7 @@ fn get_in_block_params<'a>(
     block_contexts: &'a VecDeque<BlockContext<'_>>,
     p: &str,
 ) -> Option<(&'a BlockParamHolder, &'a Vec<SmolStr>)> {
-    for bc in block_contexts {
+    for bc in BlockContext::lexical_blocks(block_contexts) {
         let v = bc.get_block_param(p);
         if v.is_some() {
             return v.map(|v| (v, bc.base_path()));

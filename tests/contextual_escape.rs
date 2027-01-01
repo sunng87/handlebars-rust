@@ -1,6 +1,5 @@
 use handlebars::{
-    Context, Handlebars, Helper, HelperResult, Output, RenderContext, RenderErrorReason,
-    Renderable, StringOutput,
+    Context, Handlebars, Helper, HelperResult, Output, RenderContext, Renderable, StringOutput,
 };
 use serde_json::{Value, json};
 
@@ -548,14 +547,14 @@ fn blocks_and_partials() {
         );
     }
 
-    // The block is escaped before its position is known
-    let error = handlebars
-        .render_template("{{#> script}}a({{x}}){{/script}}", &data)
-        .unwrap_err();
-    assert!(matches!(
-        error.reason(),
-        RenderErrorReason::UnknownHtmlPosition("@partial-block")
-    ));
+    // The block is rendered where the layout yields to it, so its values
+    // are escaped for that position.
+    assert_eq!(
+        handlebars
+            .render_template("{{#> script}}a({{x}}){{/script}}", &data)
+            .unwrap(),
+        "<script>a(\"\\u003c\")</script>"
+    );
 }
 
 #[test]

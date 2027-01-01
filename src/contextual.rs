@@ -262,16 +262,6 @@ impl HtmlState {
         });
     }
 
-    /// Whether text that is escaped for the content of an element is safe here, too
-    pub(crate) fn accepts_escaped_html(&self) -> bool {
-        match self.state {
-            State::Text => true,
-            State::AttrValue(Some(_)) => attr_kind(&self.tag, &self.attr) == AttrKind::Plain,
-            State::RawText => matches!(self.raw_text, Some(RawText::Other)),
-            _ => false,
-        }
-    }
-
     pub(crate) fn escape(&self, value: &Json) -> String {
         match self.state {
             State::Text | State::MarkupDeclaration | State::BogusComment => {
