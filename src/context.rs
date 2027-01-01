@@ -147,6 +147,9 @@ fn get_in_block_params<'a>(
         if v.is_some() {
             return v.map(|v| (v, bc.base_path()));
         }
+        if bc.is_block_params_boundary() {
+            break;
+        }
     }
 
     None

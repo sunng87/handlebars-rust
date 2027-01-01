@@ -160,6 +160,16 @@ pub fn expand_partial<'reg: 'rc, 'rc>(
             rc.push_partial_block(None);
         }
 
+        // A partial must not see the block params of its caller, only its
+        // own hash, as in Handlebars.js. The partial block content rendered
+        // above and the fallback template of a missing partial belong to the
+        // caller, so they keep seeing them.
+        if original_partial.is_some()
+            && let Some(block) = rc.block_mut()
+        {
+            block.set_block_params_boundary(true);
+        }
+
         // indent
         rc.set_indent_string(d.indent().cloned());
 
@@ -584,6 +594,60 @@ Name:test
 Template:test
 ",
         );
+    }
+
+    #[test]
+    fn test_partial_does_not_see_caller_block_params() {
+        let mut hb = Registry::new();
+        hb.register_partial("row", "[{{item}}]").unwrap();
+        hb.register_partial("layout", "L({{> @partial-block}})")
+            .unwrap();
+
+        let data = json!({"items": ["A", "B"], "other": {"item": "X"}});
+
+        // the partial's context, not the caller's block param `item`
+        hb.assert_render_template(
+            "{{#each items as |item|}}{{> row ../other}}{{/each}}",
+            &data,
+            "[X][X]",
+        );
+        hb.assert_render_template(
+            "{{#with other as |item|}}{{> row ../other}}{{/with}}",
+            &data,
+            "[X]",
+        );
+        hb.assert_render_template("{{#each items as |item|}}{{> row}}{{/each}}", &data, "[][]");
+        hb.assert_render_template(
+            r#"{{#*inline "inl"}}<{{item}}>{{/inline}}{{#each items as |item|}}{{> inl}}{{/each}}"#,
+            &data,
+            "<><>",
+        );
+
+        // the partial's own hash is still visible
+        hb.assert_render_template(
+            r#"{{#each items as |item|}}{{> row item="H"}}{{/each}}"#,
+            &data,
+            "[H][H]",
+        );
+
+        // partial block and fallback content belong to the caller
+        hb.assert_render_template(
+            "{{#each items as |item|}}{{#> layout}}{{item}}{{/layout}}{{/each}}",
+            &data,
+            "L(A)L(B)",
+        );
+        hb.assert_render_template(
+            "{{#each items as |item|}}{{#> missing}}<{{item}}>{{/missing}}{{/each}}",
+            &data,
+            "<A><B>",
+        );
+
+        // nor the hash or block params of an outer partial
+        hb.register_partial("outer", "{{#each xs as |x|}}{{x}}{{> inner}}{{/each}}")
+            .unwrap();
+        hb.register_partial("inner", "({{h}}{{x}}{{this}})")
+            .unwrap();
+        hb.assert_render_template(r#"{{> outer h="H"}}"#, &json!({"xs": [1, 2]}), "1(1)2(2)");
     }
 
     #[test]
