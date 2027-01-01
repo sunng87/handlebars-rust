@@ -104,7 +104,7 @@ fn nested_path_lookup() {
     let input = r"
 {{#each bar as |x|}}
 {{#each ../foo as |y|}}
-{{../../foo.0}}: {{../x}}
+{{../../foo.0}}: {{x}}
 {{/each}}
 {{/each}}
 ";
@@ -177,5 +177,32 @@ fn test_explicit_current_path_is_not_looked_up_recursively() {
         )
         .unwrap(),
         "outer,,,inner"
+    );
+}
+
+#[test]
+fn test_parent_path_does_not_fall_back_to_block_param() {
+    let mut hbs = Handlebars::new();
+    let data = json!({"users": [{"name": "Ann"}], "tags": ["x"]});
+
+    // the parent context has no such value, so there is nothing to render
+    for template in [
+        "{{#each users as |user|}}{{user.name}}[{{../user}}{{../user.name}}]{{/each}}",
+        "{{#each users as |user|}}{{#with this}}{{user.name}}[{{../user.name}}]{{/with}}{{/each}}",
+        "{{#each users as |user i|}}{{user.name}}[{{../i}}]{{/each}}",
+        // the block param holds a value instead of a path
+        "{{#each (lookup this \"users\") as |user|}}{{user.name}}[{{../user.name}}]{{/each}}",
+    ] {
+        assert_eq!(
+            hbs.render_template(template, &data).unwrap(),
+            "Ann[]",
+            "{template}"
+        );
+    }
+
+    hbs.set_strict_mode(true);
+    assert!(
+        hbs.render_template("{{#each tags as |tag|}}{{../tag}}{{/each}}", &data)
+            .is_err()
     );
 }
