@@ -138,6 +138,23 @@ mod test {
     }
 
     #[test]
+    fn test_if_empty_object() {
+        // Handlebars.js `isEmpty` is only an empty array or a falsy value
+        // other than 0, so an empty object is truthy.
+        let handlebars = Registry::new();
+        handlebars.assert_render_template(
+            "{{#if value}}yes{{else}}no{{/if}}",
+            &json!({"value": {}}),
+            "yes",
+        );
+        handlebars.assert_render_template(
+            "{{#unless value}}yes{{else}}no{{/unless}}",
+            &json!({"value": {}}),
+            "no",
+        );
+    }
+
+    #[test]
     fn test_invisible_line_stripping() {
         let hbs = Registry::new();
         hbs.assert_render_template("{{#if a}}\nyes\n{{/if}}\n", &json!({"a": true}), "yes\n");

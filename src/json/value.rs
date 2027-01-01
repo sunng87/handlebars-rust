@@ -183,7 +183,8 @@ impl JsonTruthy for Json {
             Json::Null => false,
             Json::String(ref i) => !i.is_empty(),
             Json::Array(ref i) => !i.is_empty(),
-            Json::Object(ref i) => !i.is_empty(),
+            // Like Handlebars.js, an object is truthy even when empty.
+            Json::Object(_) => true,
         }
     }
 }
