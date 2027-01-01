@@ -160,7 +160,7 @@ handlebars_helper!(len: |x: Json| {
     match x {
         Json::Array(a) => a.len(),
         Json::Object(m) => m.len(),
-        Json::String(s) => s.len(),
+        Json::String(s) => s.chars().count(),
         _ => 0
     }
 });
@@ -372,6 +372,13 @@ mod test_conditions {
         );
         handlebars.assert_render_template("{{len value}}", &json!({"value": "tomcat"}), "6");
         handlebars.assert_render_template("{{len value}}", &json!({"value": 3}), "0");
+    }
+
+    #[test]
+    fn test_len_counts_characters_not_bytes() {
+        let handlebars = crate::Handlebars::new();
+        handlebars.assert_render_template("{{len value}}", &json!({"value": "héllo"}), "5");
+        handlebars.assert_render_template("{{len value}}", &json!({"value": "日本語"}), "3");
     }
 
     #[test]
