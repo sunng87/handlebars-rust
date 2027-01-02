@@ -1257,6 +1257,41 @@ mod test {
     }
 
     #[test]
+    fn test_parent_context_path() {
+        let mut r = Registry::new();
+        r.register_partial("item", "{{name}}:{{up.name}}").unwrap();
+        let data = json!({"name": "root", "a": {"name": "a", "b": ["x", "y"]}});
+
+        r.assert_render_template(
+            "{{#with a}}{{#with ..}}{{name}}{{/with}}{{/with}}",
+            &data,
+            "root",
+        );
+        r.assert_render_template(
+            "{{#with a}}{{#with ../.}}{{name}}{{/with}}{{/with}}",
+            &data,
+            "root",
+        );
+        r.assert_render_template(
+            "{{#each a.b}}{{lookup .. 'name'}},{{/each}}",
+            &data,
+            "root,root,",
+        );
+        r.assert_render_template(
+            "{{#with a}}{{#each b}}{{#with ../..}}{{name}},{{/with}}{{/each}}{{/with}}",
+            &data,
+            "root,root,",
+        );
+        r.assert_render_template("{{#with a}}{{> item ..}}{{/with}}", &data, "root:");
+        r.assert_render_template("{{#with a}}{{> item up=..}}{{/with}}", &data, "a:root");
+        r.assert_render_template(
+            "{{#each b}}a {{~ .. ~}} b{{/each}}",
+            &json!({"b": [1]}),
+            "a[object]b",
+        );
+    }
+
+    #[test]
     fn test_zero_args_heler() {
         let mut r = Registry::new();
 
